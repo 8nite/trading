@@ -72,6 +72,9 @@ kubeconfig
 .*privatekey*
 .opencode-*
 
+# --- K8s manifests: machine-local deploy config, not published ---
+**/k8s/
+
 # --- Datasets / models / databases (regenerable or machine-local) ---
 *.csv
 !upstream/signal-algo-trade/backtest-ledger.csv

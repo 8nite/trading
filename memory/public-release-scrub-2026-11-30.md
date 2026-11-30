@@ -39,6 +39,8 @@ present at HEAD `8243f4b`:
   `.example` exceptions), `keys.json`, `credentials.json`, service-account JSON,
   `auth.json`, kubeconfig, `.aws/`, `.docker/config.json`, `.npmrc`, `.pypirc`,
   `.envrc`, `*.jks`, `*.keystore`, `.opencode-*`.
+- Later (2026-11-30): all `k8s/` dirs are ignored and untracked — deploy
+  manifests stay on disk for `kubectl apply` but are no longer published.
 - Rebuilt history as a single orphan commit.
 - Force-push alone left the old commit fetchable by SHA, so `8nite/trading` was
   deleted and recreated, the single commit pushed, secret scanning + push
