@@ -1,63 +1,118 @@
 <div align="center">
 
-# trading — one dashboard to watch every bot
+# trading
 
-*Public monorepo for the trading stack: a **Next.js 14 oversight dashboard** plus every subsystem it watches — HSI options lab, MT4 CFD signals, Fund Manager, Polymarket paper engine, stocks analyst, and the backtest engines underneath it all.*
+### Full-stack systematic trading, with receipts.
 
-[![Next.js](https://img.shields.io/badge/Next.js-14-black?logo=next.js&logoColor=white)](https://nextjs.org/)
+*Live signal engines, the backtest rigs that vet them, and one dashboard watching it all —
+MT4 CFDs · HSI index options · US equities · Polymarket prediction markets · swarm advisors.*
+
+[![Dashboard](https://img.shields.io/badge/dashboard-Next.js_14-black?logo=next.js&logoColor=white)](#dashboard--oversight-ui)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-backed-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
-[![Vitest](https://img.shields.io/badge/tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](#tests)
-[![pytest](https://img.shields.io/badge/tested_with-pytest-0A9EDC?logo=pytest&logoColor=white)](#tests)
-[![Docker](https://img.shields.io/badge/deployed_with-Docker_+_k8s-2496ED?logo=kubernetes&logoColor=white)](#deploy)
+[![Go](https://img.shields.io/badge/signal--api-Go-00ADD8?logo=go&logoColor=white)](upstream/signal-algo-trade/signal-api/README.md)
+[![Python](https://img.shields.io/badge/engines-Python-3776AB?logo=python&logoColor=white)](#trading-systems)
+[![MongoDB](https://img.shields.io/badge/state-MongoDB-47A248?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![k8s](https://img.shields.io/badge/deploys_to-Kubernetes-326CE5?logo=kubernetes&logoColor=white)](#deploy)
 
-**[Live Dashboard](https://trading-dashboard.nexvision.cc)** ·
-[Tab tour](#tour-the-tabs) ·
-[60-second setup](#setup-in-60-seconds) ·
-[Deploy](#deploy) ·
-[Knowledge base](#knowledge-base--backtests)
+**[Live Dashboard](https://trading-dashboard.nexvision.cc)** &nbsp;·&nbsp;
+[Systems](#trading-systems) &nbsp;·&nbsp;
+[Dashboard](#dashboard--oversight-ui) &nbsp;·&nbsp;
+[Evidence](#evidence-not-claims) &nbsp;·&nbsp;
+[Setup](#setup) &nbsp;·&nbsp;
+[Knowledge base](#knowledge-base)
 
 </div>
 
-> Most trading repos show you a strategy. This one shows you **whether to trust it** — live health, stale-data badges, risk-gate denials, paper-vs-live parity, and an explicit "not connected" wherever coverage is missing.
+---
 
-<p align="center">
-  <a href="https://github.com/8nite/trading">8nite/trading</a>
-</p>
+> Most trading repos show you a strategy. This one ships the whole loop: **engines that trade,
+backtest rigs that vet them, and an oversight UI that tells you whether to trust them** —
+stale-data badges, risk-gate denials, paper-vs-live parity, and an explicit "not connected"
+wherever coverage is missing. The dashboard never places a trade. The engines do.
 
-## ✨ What you get
+## What's inside
 
-- **One glance, five systems** — overview opens with a market grid (Crypto / FX / Commodities / Indices / Stocks), then per-system P&L, health, and action items.
-- **"Why no trade today?"** — HSI decisions and FM news-impact tabs show the actual blend (`final = 0.50·fund + 0.20·news + 0.30·tech`), signal-by-signal, day-by-day. No silent inaction.
-- **Denials are first-class** — MT4 risk-gate blocks, quarantine-lane routing, cooldowns, and publish failures surface next to fills, not buried in logs.
-- **Paper honesty** — Polymarket paper engine runs in unified parity mode (live fee model + TWAP benchmark + mirror), with TRIM/sell-vs-settle called out so a `$0` settle after an exit never reads as a loss.
-- **Shadow-only by default** — regulatory data (CFTC COT, SEC 13D) and research tracks are labelled shadow and never wired into sizing.
-
-## 🗺️ Tour the tabs
-
-| Tab | Route | Answers |
+| System | Path | Status |
 |---|---|---|
-| Overview | `/` | Anything on fire? Health + P&L rollup + exposure concentration |
+| MT4 CFD signals — S&R-breakout Pine strategies, Go `signal-api`, MT4 executor EAs | [`upstream/signal-algo-trade/`](upstream/signal-algo-trade/signal-api/README.md) | Live signals, risk-gated |
+| HSI index options — direction model plus HKEX paper runner | [`upstream/financial-assistance/hsi/`](upstream/financial-assistance/hsi/README.md) | Paper trading |
+| Fund Manager — US equities, daily ETL, multi-model debate, paper execution | [`upstream/financial-assistance/algo-trading/`](upstream/financial-assistance/algo-trading/README.md) | Paper trading |
+| Fund Manager backtest rig — frozen copy with dedicated backtest harness | `upstream/financial-assistance/algo-trading-backtest/` | Research only |
+| Stocks analyst — price data factory feeding Fund Manager ETL | `upstream/financial-assistance/stockAnalyst/` | Data pipeline |
+| Polymarket engine — BTC/ETH Up/Down, paper engine plus live pilot | [`upstream/prediction-market/`](upstream/prediction-market/README.md) | Paper trading · live pilot halted |
+| TradingChart — Pine backtest and charting engine, strategy vetting ladder | [`upstream/tradingchart/`](upstream/tradingchart/README.md) | Tooling · never trades |
+| MiroFish — swarm-intelligence forecast sidecar, bounded advisory tilts | [`upstream/mirofish/PILOT.md`](upstream/mirofish/PILOT.md) | Advisory sidecar |
+| DeepCopy relay — grid-master mirror with server-side policy and thin EA | `upstream/mt4-safe-algo/` ([memory](upstream/mt4-safe-algo/memory/MEMORY.md)) | Runner |
+| Homelab ops — k3s cluster, Mongo admin, mail (not trading) | `upstream/work-assistance/` | Ops docs |
+| **Dashboard** — unified oversight UI over all of the above | [`app/`](app/page.tsx) · [`lib/`](lib/health.ts) | [Live](https://trading-dashboard.nexvision.cc) |
+| Backtest evidence and calibration reports | [`artifacts/backtests/`](artifacts/backtests/calibration/final-report.md) | Receipts |
+
+`systems/` holds source-only snapshots of the five systems the dashboard reads; the host
+directories remain canonical. See [`systems/README.md`](systems/README.md) for exclusions
+and the re-sync command.
+
+## Trading systems
+
+**MT4 signals.** Pure price-action S&R-breakout Pine strategies, one per symbol. The Go
+`signal-api` stores bars and publishes OPEN/CLOSE signals; MT4 publisher and executor EAs
+place and acknowledge orders. Risk gates — cooldowns, quarantine lane, publish-failure
+detection — surface next to fills instead of hiding in logs.
+Start at [`upstream/signal-algo-trade/signal-api/README.md`](upstream/signal-algo-trade/signal-api/README.md).
+
+**HSI options lab.** A gradient-boosting direction model over RSI/MACD/MA, volatility and
+regime features feeds `strategy.py`, which selects expiry, strike and size; `execution.py`
+runs against a paper account with Telegram notification. Every run writes full nine-signal
+decision rows, so "why no trade today" always has an answer.
+Start at [`upstream/financial-assistance/hsi/README.md`](upstream/financial-assistance/hsi/README.md).
+
+**Fund Manager.** Daily ETL over StockAnalyst prices, candidate screening, multi-model debate
+across value/growth/macro styles, scored signals, and broker-accepted-only entries with
+deterministic client order IDs. Funnel accounting, replay harnesses and frozen research
+snapshots live alongside the runner.
+Start at [`upstream/financial-assistance/algo-trading/README.md`](upstream/financial-assistance/algo-trading/README.md).
+
+**Polymarket engine.** BTC/ETH 5-minute and 15-minute Up/Down markets: fetcher (Gamma plus
+CLOB via the Hong Kong egress proxy), strategy layer, and a paper engine running in unified
+parity mode — live fee model, TWAP benchmark, mirror lane. The live pilot is halted;
+outcome counts stay visible while reconciliation owns dollar-truth.
+Start at [`upstream/prediction-market/README.md`](upstream/prediction-market/README.md).
+
+**Advisors, not deciders.** MiroFish swarm forecasts tilt paper inputs within hard bounds
+(Fund Manager ≤ 0.02 score / ≤ 10% size, HSI risk-off gate, Polymarket ≤ 3¢), fail neutral,
+and ship with kill switches. See [`upstream/mirofish/PILOT.md`](upstream/mirofish/PILOT.md).
+
+**Vetting before promotion.** TradingChart runs the Pine backtest ladder — strategies are
+promoted only on passing grades, never on chart intuition. Verdicts and the cross-system
+calibration report live under [`artifacts/`](artifacts/backtests/calibration/final-report.md).
+
+## Dashboard — oversight UI
+
+A thin Next.js 14 and TypeScript proxy over engine state (MongoDB, SQLite, REST, JSONL).
+It aggregates. It never executes.
+
+| Tab | Route | What it answers |
+|---|---|---|
+| Overview | `/` | Anything on fire? Health, P&L rollup, exposure concentration |
 | MT4 Signals | `/mt4-signals` | Signals, denials, quarantine lane, EA status |
-| HSI Options | `/hsi-options`, `/hsi-options/decisions` | Prediction pipeline + why each day traded or didn't |
-| Fund Manager | `/fund-manager`, `/fund-manager/news-impact`, `/fund-manager/research`, `/fund-manager/regulatory-data` | Positions, calibration, news attribution, shadow research |
-| Polymarket | `/polymarket` | Paper engine, mirror shadow, live pilot outcome counts (recon owns dollar-truth) |
-| Stocks | `/stocks` | US snapshot + quotes |
-| News | `/news` | Scored articles feeding decisions |
-| MiroFish | `/mirofish` | Forecast gateway heartbeat + per-engine advisory status |
+| HSI Options | `/hsi-options` · `/hsi-options/decisions` | Prediction pipeline, and why each day traded or didn't |
+| Fund Manager | `/fund-manager` · `/news-impact` · `/research` · `/regulatory-data` | Positions, calibration, news attribution, shadow research |
+| Polymarket | `/polymarket` | Paper engine, mirror shadow, live pilot outcome counts |
+| Stocks · News · Social | `/stocks` · `/news` · `/social` | Snapshots, scored articles, signal gates |
+| MiroFish | `/mirofish` | Gateway heartbeat and per-engine advisory status |
 | AI Team | `/ai-team` | Daily briefs, decision journal, approvals |
 
-Health badge polls every 60s (SWR). Data-quality panel (`/api/quality`) grades every source `trusted | stale | degraded | down` — worst of health vs. schema/plausibility checks wins.
+The health badge polls every 60 seconds (SWR). `/api/quality` grades every source
+`trusted | stale | degraded | down` — the worst of health versus schema/plausibility checks wins.
 
 <details>
-<summary><b>How data flows (click to expand)</b></summary>
+<summary><b>Data flow</b></summary>
 
 ```mermaid
 flowchart LR
-    subgraph upstream["upstream/ — canonical systems"]
-        HSI[HSI options lab]
-        FM[Fund Manager]
+    subgraph engines["trading engines (trade)"]
         MT4[MT4 signal-api + EAs]
+        HSI[HSI runner]
+        FM[Fund Manager]
         PM[Polymarket engine]
         SA[Stocks analyst]
     end
@@ -66,15 +121,15 @@ flowchart LR
         P2[push-stocks.sh]
         P3[social + regulatory]
     end
-    subgraph store["data layer"]
+    subgraph store["state"]
         MG[(MongoDB)]
         API[signal-api REST]
     end
-    subgraph dash["dashboard"]
+    subgraph dash["dashboard (watches)"]
         OV[/overview/]
         TABS[MT4 · HSI · FM · Polymarket · Stocks · News · MiroFish · AI Team]
     end
-    upstream --> push --> MG
+    engines --> push --> MG
     MT4 --> API
     MG --> dash
     API --> dash
@@ -83,62 +138,60 @@ flowchart LR
 
 </details>
 
-## Monorepo layout
+## Repository layout
 
-Two trees:
+Two trees with distinct jobs:
 
-- **`upstream/`** — canonical subsystem working trees. Edit these.
+- **`upstream/`** — canonical subsystem working trees. Edit engines here.
 - **`systems/`** — source-only snapshots of the five systems the dashboard reads.
 
-### `upstream/` — canonical subsystems
-
-| Subsystem | Path |
+| Subsystem | `upstream/` path |
 |---|---|
 | HSI options lab | `upstream/financial-assistance/hsi/` |
 | Fund manager | `upstream/financial-assistance/algo-trading/` |
 | Fund manager backtest | `upstream/financial-assistance/algo-trading-backtest/` |
 | Stocks analyst | `upstream/financial-assistance/stockAnalyst/` |
-| MT4 signal stack (signal-api, EAs, releases) | `upstream/signal-algo-trade/` |
-| MT4 safe executor | `upstream/mt4-safe-algo/` |
-| Polymarket paper-trading terminal | `upstream/prediction-market/` |
-| TradingChart backtest/charting engine | `upstream/tradingchart/` |
+| MT4 signal stack | `upstream/signal-algo-trade/` |
+| MT4 safe executor (DeepCopy relay) | `upstream/mt4-safe-algo/` |
+| Polymarket terminal | `upstream/prediction-market/` |
+| TradingChart engine | `upstream/tradingchart/` |
 | MiroFish simulation | `upstream/mirofish/` |
-| Work assistance / ops tooling | `upstream/work-assistance/` |
+| Work assistance / ops | `upstream/work-assistance/` |
 
-### `systems/` — dashboard snapshots
+Not published:
 
-| System | Path | Host source |
-|---|---|---|
-| HSI options | `systems/hsi/` | `~/financial-assistance/hsi` |
-| Fund manager | `systems/fund-manager/` | `~/financial-assistance/algo-trading` |
-| Fund manager backtest | `systems/fund-manager-backtest/` | `~/financial-assistance/algo-trading-backtest` |
-| MT4 signal | `systems/mt4-signal/` | `~/signal-algo-trade` |
-| TradingChart engine | `systems/tradingchart/` | `~/tradingchart` |
-
-The host dirs remain the live working trees; see
-[`systems/README.md`](systems/README.md) for exclusions and the re-sync command.
-
-### Not published
-
-- `**/k8s/` — deploy manifests are machine-local and gitignored; apply them
-  from the operator checkout, not from a clone.
+- `**/k8s/` — deploy manifests are machine-local and gitignored. Apply them from the
+  operator checkout, never from a clone.
 - `.env*`, credentials, keys, logs, datasets, `node_modules/`, build output.
-- Manifests on disk that previously held credentials now contain `REPLACE_ME`
-  placeholders. Re-inject real values before applying.
+- Scrubbed secrets are checked in as `REPLACE_ME` placeholders — re-inject real values
+  before applying.
 
-## 🧱 Stack
+## Evidence, not claims
 
-- Next.js 14 (App Router), TypeScript strict
-- MongoDB — via k8s port-forward or `MONGO_URI` / `DASHBOARD_MONGO_URI`
-- signal-api via `SIGNAL_API_BASE_URL`
-- Dependency-free SVG sparklines + AntV Infographic donut for the portfolio pie
-- Vitest for the TypeScript suite; pytest for Python-side tests
+- [`artifacts/backtests/calibration/final-report.md`](artifacts/backtests/calibration/final-report.md) —
+  one-year multi-system backtest and calibration final report: MT4 CFD, HSI options lab,
+  Fund Manager, serialization intervals, P&L outlook, verified rollback runbook.
+- [`ANALYSIS.md`](ANALYSIS.md) — grid/martingale master-account forensics across 12,002
+  trades: what actually drove profit.
+- [`COPY-PLAN.md`](COPY-PLAN.md) — DeepCopy EA specification: copy deep rungs only, own risk.
+- [`PLAN.md`](PLAN.md) — original dashboard architecture plan.
 
-## ⚡ Setup in 60 seconds
+## Stack
+
+- **Dashboard** — Next.js 14 (App Router), TypeScript strict, SWR, dependency-free SVG
+  sparklines, AntV Infographic donut for the portfolio pie.
+- **Engines** — Go (`signal-api`), Python (HSI / Fund Manager / Polymarket), Pine
+  (strategies), MQL4 (MetaTrader EAs).
+- **State** — MongoDB (k8s port-forward or `MONGO_URI`), SQLite (stocks), signal-api REST.
+- **Tests** — Vitest for TypeScript, pytest for Python.
+
+## Setup
+
+Dashboard — the sixty-second path:
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the keys below
+cp .env.example .env.local   # fill in the keys below
 npm run dev                  # next dev -p 3010 --hostname 0.0.0.0
 ```
 
@@ -148,13 +201,16 @@ npm run dev                  # next dev -p 3010 --hostname 0.0.0.0
 | `INGEST_API_KEY` | yes | Host-push ingest auth |
 | `SIGNAL_API_BASE_URL` | yes | e.g. `https://signal-api.nexvision.cc` |
 | `SIGNAL_API_KEY` | if gated | signal-api admin key |
-| `MONGO_URI` | no | Defaults to k8s port-forward; set to connect directly |
+| `MONGO_URI` | no | Defaults to k8s port-forward; set for a direct connection |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | no | Alert delivery |
-| `ALERTS_API_KEY` | no | CronJob → `/api/alerts/evaluate` auth |
+| `ALERTS_API_KEY` | no | CronJob authorization for `/api/alerts/evaluate` |
 
-Other scripts: `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`.
+Engines carry their own setup — start from the READMEs linked in
+[What's inside](#whats-inside), not from here.
 
-## ✅ Tests
+Other dashboard scripts: `npm run build`, `npm run start`, `npm run lint`, `npm run typecheck`.
+
+## Tests
 
 ```bash
 npm test                          # vitest run
@@ -167,10 +223,11 @@ npm test                          # vitest run
 SOCIAL_TRADING_DRYRUN=1 .venv/bin/python -m pytest tests/test_social_signals.py
 ```
 
-## 🚀 Deploy
+Engine suites live with their trees (e.g. `upstream/prediction-market/tests/`, Fund Manager pytest).
 
-`k8s/` is gitignored, so run this from the operator checkout that holds the
-manifests (not from a fresh clone):
+## Deploy
+
+`k8s/` is gitignored — deploy the dashboard from the operator checkout holding the manifests:
 
 ```bash
 npm run build
@@ -181,12 +238,16 @@ kubectl apply -f k8s/deployment.yaml
 curl -sf https://trading-dashboard.nexvision.cc/api/health
 ```
 
-> **Deployed:** `polymarket-parity-20261129`
-> (live `TRIM SELL` P&L + unified parity v4 + R1 floor captions).
+> **Currently deployed:** `polymarket-parity-20261129` — live `TRIM SELL` P&L,
+> unified parity v4, R1 floor captions.
 
-## 📚 Knowledge base & backtests
+Engines deploy separately under their own docs (signal-api, Polymarket engine, HSI/FM crons).
 
-- [`artifacts/backtests/calibration/final-report.md`](artifacts/backtests/calibration/final-report.md) — 1-year multi-system backtest & calibration final report (MT4 CFD, HSI options lab, Fund Manager, serialization intervals, P&L outlook, verified rollback runbook).
-- [`memory/INDEX.md`](memory/INDEX.md) — project knowledge base (architecture, gotchas, data sources, deploy history). **Read it before changing anything** — 15+ documented footguns live there.
-- [`memory/mission-trading-systems-2026-08-22.md`](memory/mission-trading-systems-2026-08-22.md) — feature-flag inventory and rollback runbook.
-- [`memory/m4-final-report-and-memory-2026-08-27.md`](memory/m4-final-report-and-memory-2026-08-27.md) — M4 cross-system promotion and calibration wrap-up.
+## Knowledge base
+
+- [`memory/INDEX.md`](memory/INDEX.md) — architecture, gotchas, data sources, deploy
+  history. Read it before changing anything: 15+ documented footguns live there.
+- [`memory/mission-trading-systems-2026-08-22.md`](memory/mission-trading-systems-2026-08-22.md) —
+  feature-flag inventory and rollback runbook.
+- [`memory/m4-final-report-and-memory-2026-08-27.md`](memory/m4-final-report-and-memory-2026-08-27.md) —
+  M4 cross-system promotion and calibration wrap-up.
