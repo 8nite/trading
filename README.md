@@ -1,6 +1,12 @@
-# trading-dashboard
+# trading
 
-Next.js 14 App Router dashboard for unified oversight of four trading systems:
+Public monorepo for the trading stack: a Next.js 14 dashboard plus every
+subsystem it oversees (HSI options, MT4 signals, fund manager, Polymarket,
+stocks analyst, backtest engines).
+
+<https://github.com/8nite/trading>
+
+The dashboard provides unified oversight of:
 
 - HSI options lab (prediction + paper trading pipeline)
 - MT4 CFD signals, including risk-gate denials surfaced from signal-api
@@ -10,8 +16,27 @@ Next.js 14 App Router dashboard for unified oversight of four trading systems:
 
 ## Monorepo layout
 
-The trading stack lives here. Subsystems are source-only snapshots under
-`systems/`, imported from the host working trees (no history, no data/secrets):
+Two trees:
+
+- **`upstream/`** — canonical subsystem working trees. Edit these.
+- **`systems/`** — source-only snapshots of the five systems the dashboard reads.
+
+### `upstream/` — canonical subsystems
+
+| Subsystem | Path |
+|---|---|
+| HSI options lab | `upstream/financial-assistance/hsi/` |
+| Fund manager | `upstream/financial-assistance/algo-trading/` |
+| Fund manager backtest | `upstream/financial-assistance/algo-trading-backtest/` |
+| Stocks analyst | `upstream/financial-assistance/stockAnalyst/` |
+| MT4 signal stack (signal-api, EAs, releases) | `upstream/signal-algo-trade/` |
+| MT4 safe executor | `upstream/mt4-safe-algo/` |
+| Polymarket paper-trading terminal | `upstream/prediction-market/` |
+| TradingChart backtest/charting engine | `upstream/tradingchart/` |
+| MiroFish simulation | `upstream/mirofish/` |
+| Work assistance / ops tooling | `upstream/work-assistance/` |
+
+### `systems/` — dashboard snapshots
 
 | System | Path | Host source |
 |---|---|---|
@@ -23,6 +48,14 @@ The trading stack lives here. Subsystems are source-only snapshots under
 
 The host dirs remain the live working trees; see
 [`systems/README.md`](systems/README.md) for exclusions and the re-sync command.
+
+### Not published
+
+- `**/k8s/` — deploy manifests are machine-local and gitignored; apply them
+  from the operator checkout, not from a clone.
+- `.env*`, credentials, keys, logs, datasets, `node_modules/`, build output.
+- Manifests on disk that previously held credentials now contain `REPLACE_ME`
+  placeholders. Re-inject real values before applying.
 
 ## Stack
 
@@ -67,6 +100,9 @@ SOCIAL_TRADING_DRYRUN=1 .venv/bin/python -m pytest tests/test_social_signals.py
 ```
 
 ## Deploy
+
+`k8s/` is gitignored, so run this from the operator checkout that holds the
+manifests (not from a fresh clone):
 
 ```bash
 npm run build
