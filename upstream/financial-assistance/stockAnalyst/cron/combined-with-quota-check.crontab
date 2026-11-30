@@ -1,0 +1,15 @@
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=""
+
+# Existing: Daily cleanup
+0 3 * * * /home/herbert/scripts/daily_cleanup.sh
+
+# Existing: Start web server on reboot
+@reboot /home/herbert/scripts/start-stock-analyst.sh
+
+# Stock Analyst data collection (runs daily at 4 AM)
+0 4 * * * cd /home/herbert/trading-dashboard/upstream/financial-assistance/stockAnalyst && /usr/bin/env NODE_ENV=production STATEMENTS_SYNC_LIMIT=200 ./scripts/run-all-cron.sh
+
+# Tiingo API quota check (runs every hour to detect when rate limit resets)
+0 * * * * cd /home/herbert/trading-dashboard/upstream/financial-assistance/stockAnalyst && ./scripts/test-tiingo-quota.sh

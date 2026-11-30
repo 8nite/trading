@@ -1,0 +1,12 @@
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=""
+
+# Existing: Daily cleanup
+0 3 * * * /home/herbert/scripts/daily_cleanup.sh
+
+# Existing: Start web server on reboot
+@reboot /home/herbert/scripts/start-stock-analyst.sh
+
+# NEW: Stock Analyst data collection (runs daily at 4 AM, after cleanup)
+0 4 * * * cd /home/herbert/trading-dashboard/upstream/financial-assistance/stockAnalyst && /usr/bin/env NODE_ENV=production ./scripts/run-all-cron.sh

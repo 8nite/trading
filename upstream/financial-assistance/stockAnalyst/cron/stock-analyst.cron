@@ -1,0 +1,8 @@
+# Install with: crontab cron/stock-analyst.cron
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+MAILTO=""
+
+# Run the stock analyst pipeline once per day. The script itself enforces a lock
+# at data/run-all.lock so only one instance runs at a time.
+0 3 * * * cd /home/herbert/trading-dashboard/upstream/financial-assistance/stockAnalyst && /usr/bin/env NODE_ENV=production ./scripts/run-all-cron.sh

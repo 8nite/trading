@@ -1,0 +1,5 @@
+# Tiingo API Quota Check - Runs every hour to detect when rate limit resets
+# This helps us identify the optimal time to schedule the daily price fetch job
+
+# Run every hour at the top of the hour
+0 * * * * cd /home/herbert/trading-dashboard/upstream/financial-assistance/stockAnalyst && ./scripts/test-tiingo-quota.sh

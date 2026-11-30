@@ -1,0 +1,28 @@
+{
+  "name": "stockanalyst-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000 --hostname 0.0.0.0",
+    "build": "next build",
+    "start": "npm run serve",
+    "serve": "NODE_ENV=production ENABLE_SCHEDULER=${ENABLE_SCHEDULER:-false} HOSTNAME=${HOSTNAME:-0.0.0.0} PORT=${PORT:-3000} DB_PATH=${DB_PATH:-../data/stock-analyst.sqlite} node --import tsx ./server.ts",
+    "start:with-scheduler": "NODE_ENV=production ENABLE_SCHEDULER=true HOSTNAME=${HOSTNAME:-0.0.0.0} PORT=${PORT:-3000} bash start.sh",
+    "start:no-scheduler": "npm run serve",
+    "scheduler": "NODE_ENV=production node --import tsx ./scheduler.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.6",
+    "next": "^16.0.5",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "swr": "^2.2.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^18.2.48",
+    "tsx": "^4.7.0",
+    "typescript": "^5.9.3"
+  }
+}
