@@ -32,6 +32,10 @@ wherever coverage is missing. The dashboard never places a trade. The engines do
 
 ## What's inside
 
+<p align="center">
+  <img src="docs/img/system-map.png" alt="System map: engines that trade, rigs that vet, one dashboard that watches" width="900">
+</p>
+
 | System | Path | Status |
 |---|---|---|
 | MT4 CFD signals — S&R-breakout Pine strategies, Go `signal-api`, MT4 executor EAs | [`upstream/signal-algo-trade/`](upstream/signal-algo-trade/signal-api/README.md) | Live signals, risk-gated |
@@ -84,6 +88,10 @@ and ship with kill switches. See [`upstream/mirofish/PILOT.md`](upstream/mirofis
 **Vetting before promotion.** TradingChart runs the Pine backtest ladder — strategies are
 promoted only on passing grades, never on chart intuition. Verdicts and the cross-system
 calibration report live under [`artifacts/`](artifacts/backtests/calibration/final-report.md).
+
+<p align="center">
+  <img src="docs/img/trust-loop.png" alt="How a strategy earns trust: signal, backtest, paper, oversight, alert" width="900">
+</p>
 
 ## Dashboard — oversight UI
 
