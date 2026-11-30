@@ -39,7 +39,10 @@ present at HEAD `8243f4b`:
   `.example` exceptions), `keys.json`, `credentials.json`, service-account JSON,
   `auth.json`, kubeconfig, `.aws/`, `.docker/config.json`, `.npmrc`, `.pypirc`,
   `.envrc`, `*.jks`, `*.keystore`, `.opencode-*`.
-- Rebuilt history as a single orphan commit and force-pushed `main`.
+- Rebuilt history as a single orphan commit.
+- Force-push alone left the old commit fetchable by SHA, so `8nite/trading` was
+  deleted and recreated, the single commit pushed, secret scanning + push
+  protection enabled, and visibility flipped to public.
   Pre-rewrite bundle (contains the old secrets, do not publish):
   `/tmp/opencode/public-release/pre-rewrite.bundle` (mode 0600).
 - Verified with a regex scan: 0 real findings in publishable files; remaining
@@ -49,9 +52,9 @@ present at HEAD `8243f4b`:
 
 - **Credentials were not rotated.** The repo was private with 0 forks, so there
   was no public exposure. Rotate anyway if the repo was ever shared or cloned.
-- Repository visibility was not flipped in this step.
 
 ## Gotcha
 
-GitHub may retain unreachable objects after a force-push. For a guaranteed clean
-slate, delete and recreate the repo instead of force-pushing.
+Force-push does not purge GitHub's object store — the old commit stayed
+fetchable by SHA (`git fetch origin <old-sha>` worked) until the repo was deleted
+and recreated. Delete + recreate is the only reliable purge.
