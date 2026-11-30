@@ -20,6 +20,9 @@ related: [build-2026-07-20, k8s-deploy-2026-07-22, mission-trading-systems-2026-
 - `systems/fund-manager-backtest/` ← `~/financial-assistance/algo-trading-backtest`
 - `systems/mt4-signal/` ← `~/signal-algo-trade`
 - `systems/tradingchart/` ← `~/tradingchart`
+- `upstream/financial-assistance/stockAnalyst/` ← Stocks subsystem (source-only,
+  added 2026-11-30 after the public-release scrub; was previously gitignored by
+  `upstream/financial-assistance/.gitignore`).
 
 ## Rules
 
