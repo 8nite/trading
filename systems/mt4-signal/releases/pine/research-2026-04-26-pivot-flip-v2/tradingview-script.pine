@@ -1,0 +1,94 @@
+//@version=6
+strategy('Pivot Flip v2', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=5000)
+
+// Pivot Flip v2: Simpler implementation
+// 1. Detect when pivot high is freshly broken (today vs last N bars)
+// 2. Detect when pivot low is freshly broken
+// 3. Trade the retest
+
+var string GRP1 = 'Pivot'
+i_pivot_len = input.int(10, 'Pivot Length', group=GRP1, minval=5)
+
+var string GRP2 = 'Entry'
+i_trade_long  = input.bool(true, 'Longs', group=GRP2)
+i_trade_short = input.bool(true, 'Shorts', group=GRP2)
+i_prox_pct = input.float(0.10, 'Proximity %', group=GRP2, minval=0.02, step=0.01)
+i_confirmation = input.bool(false, 'Require Body Confirm', group=GRP2)
+
+var string GRP3 = 'Risk'
+i_sl_pct = input.float(0.30, 'SL %', group=GRP3, minval=0.05, step=0.05)
+i_tp_pct = input.float(0.60, 'TP %', group=GRP3, minval=0.1, step=0.05)
+
+// ── Pivot Detection ──────────────────────────────────────────────────────────
+ph = ta.pivothigh(high, i_pivot_len, i_pivot_len)
+pl = ta.pivotlow(low, i_pivot_len, i_pivot_len)
+
+// Fresh break detection: pivot appeared recently AND price broke it
+ph_is_ph = not na(ph)
+pl_is_pl = not na(pl)
+
+// Track when a pivot appeared
+var int ph_bar = 0
+var float ph_val = na
+var int ph_broke_bar = 0
+
+var int pl_bar = 0
+var float pl_val = na
+var int pl_broke_bar = 0
+
+var float active_flip_support = na
+var float active_flip_resist  = na
+
+if barstate.isconfirmed
+    // Store pivot when it appears
+    if ph_is_ph
+        ph_bar := bar_index
+        ph_val := ph
+    
+    if pl_is_pl
+        pl_bar := bar_index
+        pl_val := pl
+
+    // Check if pivot high was broken (resistance → support)
+    if not na(ph_val) and close > ph_val and ph_broke_bar < ph_bar
+        ph_broke_bar := bar_index
+        active_flip_support := ph_val
+    
+    // Check if pivot low was broken (support → resistance)
+    if not na(pl_val) and close < pl_val and pl_broke_bar < pl_bar
+        pl_broke_bar := bar_index
+        active_flip_resist := pl_val
+
+    // ── Trade retest of flipped level ─────────────────────────────────────────
+    if strategy.position_size == 0
+        // Long on retest of flipped support
+        if i_trade_long and not na(active_flip_support)
+            dist = math.abs(close - active_flip_support) / active_flip_support * 100.0
+            near = dist <= i_prox_pct
+            body_confirm = not i_confirmation or close > open
+            if near and body_confirm
+                sl = close * (1.0 - i_sl_pct / 100.0)
+                tp = close * (1.0 + i_tp_pct / 100.0)
+                strategy.entry('Flip Long', strategy.long)
+                strategy.exit('FLX', from_entry='Flip Long', stop=sl, limit=tp)
+                active_flip_support := na
+                active_flip_resist  := na
+
+        // Short on retest of flipped resistance
+        if i_trade_short and not na(active_flip_resist)
+            dist = math.abs(close - active_flip_resist) / active_flip_resist * 100.0
+            near = dist <= i_prox_pct
+            body_confirm = not i_confirmation or close < open
+            if near and body_confirm
+                sl = close * (1.0 + i_sl_pct / 100.0)
+                tp = close * (1.0 - i_tp_pct / 100.0)
+                strategy.entry('Flip Short', strategy.short)
+                strategy.exit('FSX', from_entry='Flip Short', stop=sl, limit=tp)
+                active_flip_support := na
+                active_flip_resist  := na

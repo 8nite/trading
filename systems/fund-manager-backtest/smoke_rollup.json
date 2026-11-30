@@ -1,0 +1,26 @@
+{
+  "days_run": 30,
+  "days_with_buys": 4,
+  "total_orders": 10,
+  "total_llm_calls": 0,
+  "total_llm_cost_usd": 0.0,
+  "total_wall_seconds": 59.4,
+  "avg_sec_per_day": 2.0,
+  "llm_calls_per_buys_day": 0.0,
+  "summary": {
+    "final_equity": 105059.27,
+    "initial_equity": 100000.0,
+    "total_return_pct": 5.06,
+    "realized_pnl": 0,
+    "closed_trades": 0,
+    "open_positions": 9,
+    "win_rate": 0.0,
+    "avg_win": 0.0,
+    "avg_loss": 0.0,
+    "days_run": 30,
+    "start_date": "2023-04-10",
+    "end_date": "2023-05-19"
+  },
+  "extrapolated_5y_hours": 0.7,
+  "extrapolated_5y_llm_cost_usd": 0.0
+}

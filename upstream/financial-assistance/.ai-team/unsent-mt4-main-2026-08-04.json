@@ -1,0 +1,254 @@
+{
+  "system": "mt4",
+  "phase": null,
+  "date": "2026-08-04",
+  "generated_at": "2026-08-04T20:19:21Z",
+  "status": "error",
+  "behavior_status": "broken",
+  "headline": "signals.jsonl 50MB (5x limit, log spam); XAUUSD 11d drought; precheck down",
+  "summary": [
+    "Trade store at 50.9MB / 133k lines \u2014 5x the 10MB limit, growing ~16.7MB/day from log spam; compaction proposed",
+    "XAUUSD: no signal in 11 days; all recent signals expired unexecuted (suggested_lots fix still unverified)",
+    "WTI healthy: 35% WR over last 20 trades (floor 25%), net +17.35 pts; 4 signals today, 1 open",
+    "BTCUSD still zero signals (known: TP too far for $120k price); no new promotion pending",
+    "Bars, ack, pod, collector all pass \u2014 0 stale symbols, 0 ack gaps"
+  ],
+  "metrics": {
+    "store_size_mb": 50.9,
+    "store_lines": 133216,
+    "store_growth_mb_per_day": 16.7,
+    "store_log_entry_pct": 68.5,
+    "signals_today": 4,
+    "ack_gaps": 0,
+    "stale_symbols": 0,
+    "wr_wti_last20_pct": 35.0,
+    "wti_net_last20_pts": 17.35,
+    "xauusd_drought_days": 11,
+    "open_price_zero_records": 231,
+    "open_positions": 1,
+    "dashboard_precheck": "no-api-key"
+  },
+  "decisions": [
+    "EA consumed WTI SHORT sig_20260804T152500 at 15:25Z; position 248993846 opened (SL 76.184, TP 74.032, 0.07 lots)",
+    "3 WTI closes today: 2 TP wins (+11.05, +10.72), 1 SL loss (-4.25); closed net +17.52",
+    "Scheduled compactor ran 2026-08-02T04:00Z (24MB->6MB); store already re-grew to 50.9MB",
+    "Optimization cron idle at all_done (loop 5 > cap 4); no new backtests or promotions since 8/2"
+  ],
+  "memory_path": "/home/herbert/signal-algo-trade/memory/ai-team/2026-08-04-main.md",
+  "errors": [
+    "Dashboard precheck unavailable: all 4 precheck JSONs = {\"error\":\"no-api-key\"} (INGEST_API_KEY not set); only public /api/health reachable (mt4 ok, 5 strategies, 0 stale)",
+    "signals.jsonl exceeds operational limit (critical) - no allowlisted fix; compaction is manual_only and proposed",
+    "Prior brief (unsent-mt4-main-2026-08-04.json, 14:00Z) never emitted to dashboard; its WTI WR 22% claim does not match mechanical calc (35%)",
+    "open_price=0 bug persists: 231/437 (53%) position records; EA v2.09 push still pending user action"
+  ],
+  "health_checks": [
+    {
+      "id": "mt4.store-size",
+      "name": "signals.jsonl under limit",
+      "expected": "<=10MB / 10k lines",
+      "actual": "50.9MB / 133,216 lines (5.1x / 13.3x over)",
+      "status": "fail",
+      "severity": "critical",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.stale-symbols",
+      "name": "No stale symbols",
+      "expected": "runtime.bars.stale_symbols empty",
+      "actual": "[] - all 5 symbols fresh (age ~100s), dashboard stale_symbols=0",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.ack-gaps",
+      "name": "No unconsumed acked signals",
+      "expected": "0 ack gaps >2h",
+      "actual": "0; WTI 34/42 CONSUMED; open position matches CONSUMED signal",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.wr-wti",
+      "name": "WTI win-rate in calibration band",
+      "expected": "WR >= 25% over 20 trades",
+      "actual": "35.0% (7W/13L, 2026-07-27 to 08-04), net +17.35 pts",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.starvation-xauusd",
+      "name": "XAUUSD signals within 24h",
+      "expected": "last signal <= 24h",
+      "actual": "last 2026-07-24T15:14Z (11 days); 3 signals EXPIRED, 0 consumed",
+      "status": "fail",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "mt4.starvation-btcusd",
+      "name": "BTCUSD signals in window",
+      "expected": ">0 signals in 100-signal window",
+      "actual": "0 signals; 41 H1 breakouts/cycle; known MinTP=0.70% floor + data divergence (7/24 diagnosis)",
+      "status": "fail",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "mt4.open-price-zero",
+      "name": "No open_price=0 position records",
+      "expected": "0 records",
+      "actual": "231/437 (53%) records open_price=0 (EA v2.09 not pushed)",
+      "status": "fail",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.wti-risk-skip",
+      "name": "WTI signal flow not fully blocked by risk filter",
+      "expected": "published > 0 despite risk filter",
+      "actual": "risk_skipped=26 this cycle - explained by RISK_MAX_POSITIONS_PER_SYMBOL=1 with 1 open position; 4 published today",
+      "status": "warn",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "mt4.pod",
+      "name": "signal-api pod healthy",
+      "expected": "1/1 Running, 0 restarts",
+      "actual": "1/1 Running, 0 restarts (image weekly-fixes-20260720)",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.collector",
+      "name": "Bar collector healthy",
+      "expected": "age < 180s, no error spam",
+      "actual": "age 100s, bars uploading (healthz), all 5 symbols fresh",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.dashboard-detector",
+      "name": "Dashboard precheck data available",
+      "expected": "4 precheck JSONs populated",
+      "actual": "all 4 = {\"error\":\"no-api-key\"}",
+      "status": "fail",
+      "severity": "warning",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "mt4.optimization",
+      "name": "Optimization loop in sane state",
+      "expected": "active or all_done",
+      "actual": "all_done, loop_iteration=5 > MAX_LOOP_ITERATIONS=4 (blocked; expected terminal state)",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    }
+  ],
+  "anomalies": [
+    "signals.jsonl growth ~16.7MB/day vs documented 1.2MB/day baseline (~14x); log_entry = 91,276 lines (68.5%) of store; limit re-exceeded within 2.7 days of the 8/2 compaction (24MB->6MB); ~34k log lines/day from executor poll-heartbeat logging",
+    "XAUUSD drought 11 days (last 2026-07-24T15:14Z); all XAUUSD signals EXPIRED never consumed - 7/20 suggested_lots fix still unverified live",
+    "BTCUSD zero signals in 100-signal window despite 41 H1 breakouts/cycle - B1 watch active since 8/2; known causes: MinTP=$840 unreachable floor + bar-data divergence",
+    "231/437 (53%) position records open_price=0 - EA v2.09 ready since 7/20 but not pushed to broker",
+    "SPX500_v2026-07-29-minsl-fix.pine live in ConfigMap (5 SPX500 signals CONSUMED, latest 7/31) but LATEST-SUMMARY.md (8/2) does not document the 7/29 redeploy; TODO C2 reference also stale",
+    "WTI risk_skipped=26/26 per cycle while a position is open - consistent with RISK_MAX_POSITIONS_PER_SYMBOL=1 by-design; re-check when flat",
+    "Earlier unsent brief (14:00Z) claimed WTI WR 22%; mechanical calc over last 20 closed positions = 35.0% - methodology discrepancy resolved in favor of mechanical calc"
+  ],
+  "fix_attempts": [
+    {
+      "id": "mt4.ack-cleanup",
+      "trigger": "ack'd signals >2h unconsumed",
+      "risk_level": "safe",
+      "action": "compaction script (apply-compact.sh) to mark stale ACK -> CONSUMED",
+      "status": "skipped",
+      "before_state": "0 ack gaps (WTI 34/42 CONSUMED; open pos matches CONSUMED signal)",
+      "rollback_cmd": "",
+      "verification": "n/a - trigger absent",
+      "applied_at": "2026-08-04T20:19:21Z",
+      "error": ""
+    },
+    {
+      "id": "mt4.ledger-append",
+      "trigger": "backtest ran but not logged",
+      "risk_level": "safe",
+      "action": "append run row to backtest-ledger.csv",
+      "status": "skipped",
+      "before_state": "ledger ends run-172 (2026-08-02); optimization-state.json all_done, no runs since",
+      "rollback_cmd": "",
+      "verification": "n/a - trigger absent",
+      "applied_at": "2026-08-04T20:19:21Z",
+      "error": ""
+    },
+    {
+      "id": "mt4.restart-collector",
+      "trigger": "collector error spam (dashboard action item)",
+      "risk_level": "risky",
+      "action": "kubectl rollout restart -n signal-api deploy/signal-api",
+      "status": "skipped",
+      "before_state": "collector healthy: bars age ~100s, all 5 symbols fresh, healthz 200, no error spam",
+      "rollback_cmd": "kubectl rollout undo -n signal-api deploy/signal-api",
+      "verification": "n/a - trigger absent; restart would be gratuitous",
+      "applied_at": "2026-08-04T20:19:21Z",
+      "error": ""
+    },
+    {
+      "id": "mt4.configmap-swap",
+      "trigger": "validated Pine file ready (memory doc says promoted)",
+      "risk_level": "risky",
+      "action": "ConfigMap swap via kubectl create cm --from-file | replace -f -",
+      "status": "skipped",
+      "before_state": "ConfigMap: XAUUSD_v2026-05-22, BTCUSD_v2026-08-02-strong-zones, USDINDEX_v2026-06-27, WTI_v2026-07-04, SPX500_v2026-07-29-minsl-fix",
+      "rollback_cmd": "kubectl rollout undo -n algotrade deploy/signal-api",
+      "verification": "n/a - no promotion ready (A1 DX trigger unmet; BTC strong-zones already live)",
+      "applied_at": "2026-08-04T20:19:21Z",
+      "error": ""
+    },
+    {
+      "id": "mt4.disable-strategy",
+      "trigger": "WR < 10% over 20 trades or repeated gate breach",
+      "risk_level": "manual_only",
+      "action": "propose disable in pending_approvals",
+      "status": "skipped",
+      "before_state": "WTI WR 35.0% over last 20 closed trades (floor 25%); no gate breach",
+      "rollback_cmd": "",
+      "verification": "n/a - trigger absent",
+      "applied_at": "2026-08-04T20:19:21Z",
+      "error": ""
+    }
+  ],
+  "pending_approvals": [
+    {
+      "id": "mt4.appr-store-compact-2026-08-04",
+      "system": "mt4",
+      "reason": "signals.jsonl 50.9MB / 133,216 lines (5.1x / 13.3x over 10MB/10k limit), growing ~16.7MB/day from log spam; next auto-compaction 2026-08-09; warmup-starvation risk documented",
+      "proposed_action": "Run validated automated compaction: kubectl create job -n algotrade signals-compactor-manual --from=cronjob/signals-compactor (auto backup + MD5 + sanity check + trap-restore; ~1 min poll gap)",
+      "impact": "Store back to ~6MB under threshold; eliminates PVC-fill and warmup-starvation risk",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-05T20:19:21Z"
+    },
+    {
+      "id": "mt4.appr-ea-v209-push-2026-08-04",
+      "system": "mt4",
+      "reason": "231/437 (53%) position records have open_price=0; EA v2.09 fix ready since 2026-07-20 in releases/mt4/executor-ea/releases/SignalExecutor.mq4",
+      "proposed_action": "User pushes SignalExecutor.mq4 v2.09 to the broker terminal (manual broker-side step)",
+      "impact": "New closed positions carry open_price; data quality restored",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-05T20:19:21Z"
+    },
+    {
+      "id": "mt4.appr-log-spam-fix-2026-08-04",
+      "system": "mt4",
+      "reason": "log_entry = 68.5% of store (91,276 lines); executor 'Poll heartbeat: no active signal' per-poll logging (5s x 5 symbols) floods ~34k log lines/day - root cause of 14x store-growth anomaly",
+      "proposed_action": "Code change in signal-api executor: log heartbeat on state change or rate-limit (e.g. once/60s per symbol) instead of every poll",
+      "impact": "Store growth returns to ~1.2MB/day baseline; weekly compaction cadence sufficient",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-05T20:19:21Z"
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "date": "2026-11-27",
+  "universe": [
+    "IDR",
+    "INFU",
+    "DECK",
+    "NHC",
+    "GOOGM",
+    "GOOGN",
+    "ADI",
+    "ADP",
+    "ELMD",
+    "ALSN",
+    "ESP",
+    "BLBD",
+    "LRN",
+    "OPXS",
+    "USLM",
+    "AAPL",
+    "RMD",
+    "SODI",
+    "IDN",
+    "ACFN",
+    "CVSA",
+    "CRUS",
+    "ACIW",
+    "NVDA",
+    "CTAS",
+    "CALM",
+    "EVI",
+    "QDMI",
+    "RSRV",
+    "URBN",
+    "CCC",
+    "BDL",
+    "FSS",
+    "CBOE",
+    "SMID",
+    "PODD",
+    "PLTR",
+    "INGR",
+    "UPWK",
+    "NOG",
+    "LNG",
+    "NAGE",
+    "AMAT",
+    "RLGT",
+    "BUKS",
+    "CRM",
+    "ZM",
+    "NFLX",
+    "SLNG",
+    "HLIT"
+  ],
+  "articles": [
+    {
+      "id": "2ce26564-ab7f-3a32-b832-82ea00a0b0e0",
+      "ticker": "EXLS",
+      "title": "Exlservice Holdings Insider Sold Shares Worth $597,457, According to a Recent SEC Filing",
+      "summary": "",
+      "source": "MT Newswires",
+      "published_at": "2026-11-27T18:33:03"
+    },
+    {
+      "id": "54ccf92e-558c-3c61-86d9-2aa572d52716",
+      "ticker": "ZM",
+      "title": "Where Will Zoom Stock Be In Three Years?",
+      "summary": "",
+      "source": "Trefis",
+      "published_at": "2026-11-27T12:14:01"
+    },
+    {
+      "id": "763b6e86-04a9-3d17-98fb-b5fa7cb59159",
+      "ticker": "TTD",
+      "title": "The Trade Desk's 2027 Outlook: Poised for a Rebound After a Rough 2026",
+      "summary": "",
+      "source": "Motley Fool",
+      "published_at": "2026-11-27T01:47:17"
+    },
+    {
+      "id": "ccf12ae3-41f9-3ac3-923b-a01ebd3b42a1",
+      "ticker": "TTD",
+      "title": "Liftoff Mobile (LFTO) Stock Is Up 10.7% Today Without Company News",
+      "summary": "",
+      "source": "GuruFocus.com",
+      "published_at": "2026-11-27T16:30:20"
+    },
+    {
+      "id": "21266700-16e1-383c-a9fc-57048a13125e",
+      "ticker": "TTD",
+      "title": "Nvidia\u2019s Key Man Problem",
+      "summary": "",
+      "source": "Motley Fool",
+      "published_at": "2026-11-27T18:01:02"
+    },
+    {
+      "id": "2ca6bd00-fe7e-346d-93cc-11625518e231",
+      "ticker": "NFLX",
+      "title": "Is Netflix Stock Underperforming the Nasdaq?",
+      "summary": "",
+      "source": "Barchart",
+      "published_at": "2026-11-27T08:51:57"
+    },
+    {
+      "id": "e21f6a78-2cc9-3d0c-be07-589f5bf6f3f0",
+      "ticker": "CRM",
+      "title": "Amazon Stock Gets Black Friday Boost As Analysts Size Up Holiday Spending",
+      "summary": "",
+      "source": "Investor's Business Daily",
+      "published_at": "2026-11-27T16:09:48"
+    },
+    {
+      "id": "a0b805b3-f390-3d90-8dc5-f89cc9264884",
+      "ticker": "CRM",
+      "title": "Salesforce, Snowflake, Four Security Software Leaders Headline Barrage Of Tech Earnings",
+      "summary": "",
+      "source": "Investor's Business Daily",
+      "published_at": "2026-11-27T13:00:00"
+    },
+    {
+      "id": "d803a4f0-9ff4-3ae4-ad57-013779bbf9cc",
+      "ticker": "CRM",
+      "title": "Down 26% This Year, Is It Time to Buy Salesforce Stock Before Earnings?",
+      "summary": "",
+      "source": "24/7 Wall St.",
+      "published_at": "2026-11-27T12:57:54"
+    },
+    {
+      "id": "bb9587aa-bcdc-38dc-b98e-868ac4026934",
+      "ticker": "CRM",
+      "title": "Why Is Salesforce Stock Rising Today?",
+      "summary": "",
+      "source": "InvestorsHub",
+      "published_at": "2026-11-27T11:42:01"
+    },
+    {
+      "id": "47d25302-0e41-3dca-96bc-4f923439fe85",
+      "ticker": "CRM",
+      "title": "Should AI Pricing Change Require Action From Salesforce Stock Investors?",
+      "summary": "",
+      "source": "Simply Wall St.",
+      "published_at": "2026-11-27T05:11:23"
+    },
+    {
+      "id": "ded13510-8e2f-31a1-818f-5ca2ccdd2817",
+      "ticker": "CRM",
+      "title": "Top Big Data Stocks to Tap the Growing AI-Driven Opportunity",
+      "summary": "",
+      "source": "Zacks",
+      "published_at": "2026-11-27T13:27:00"
+    },
+    {
+      "id": "be8d1839-f6e6-340e-a2fa-79ac9a6c51ea",
+      "ticker": "CRM",
+      "title": "EverCommerce (EVCM) Stock Is Up 9.1% Today Without Company News",
+      "summary": "",
+      "source": "GuruFocus.com",
+      "published_at": "2026-11-27T15:30:18"
+    },
+    {
+      "id": "7b8efe5e-4edd-3e38-80d5-20ae1a2b3baf",
+      "ticker": "CRM",
+      "title": "Salesforce Before Q3 Earnings Release: Should You Buy the Stock Now?",
+      "summary": "",
+      "source": "Zacks",
+      "published_at": "2026-11-27T11:04:00"
+    },
+    {
+      "id": "42e8c4c4-1226-375c-809e-d76ff13edca1",
+      "ticker": "UPWK",
+      "title": "LinkedIn CEO Says Job Market Is \u2018Frozen\u2019 for Gen Z, But AI Skills and Networking Could Help \u2014 Data Reveals \u2018Fastest Path\u2019 to a Job",
+      "summary": "",
+      "source": "Benzinga",
+      "published_at": "2026-11-27T12:30:08"
+    },
+    {
+      "id": "d09a79b0-aebf-39b9-9913-4dc61fd7f96d",
+      "ticker": "PODD",
+      "title": "Is it Apt to Hold Haemonetics Stock in Your Portfolio for Now?",
+      "summary": "",
+      "source": "Zacks",
+      "published_at": "2026-11-27T16:54:00"
+    },
+    {
+      "id": "4ea8cef2-5037-345d-8ce9-818ab5e501f9",
+      "ticker": "PLTR",
+      "title": "Intel Stocks Climb 2.86% as Court Filings Detail Washington's 10% Stake Push",
+      "summary": "",
+      "source": "GuruFocus.com",
+      "published_at": "2026-11-27T19:21:24"
+    },
+    {
+      "id": "c4bfffeb-af44-393a-89f8-5251035965fd",
+      "ticker": "PLTR",
+      "title": "Palantir Stocks Climb 3.72% on $300 Million Poland Defense AI Deal",
+      "summary": "",
+      "source": "GuruFocus.com",
+      "published_at": "2026-11-27T19:23:23"
+    },
+    {
+      "id": "5fdcc353-6205-329c-a854-a7d4a803ea3b",
+      "ticker": "PLTR",
+      "title": "5 Stocks That Should Double in 3 Years",
+      "summary": "",
+      "source": "Insider Monkey",
+      "published_at": "2026-11-27T19:18:18"
+    },
+    {
+      "id": "5c2309ef-dd92-30ae-8407-4ffd5a3e9b89",
+      "ticker": "PLTR",
+      "title": "Palantir Raised Its 2026 Growth Outlook to 91%. Could the Stock Have More Room to Run?",
+      "summary": "",
+      "source": "24/7 Wall St.",
+      "published_at": "2026-11-27T17:33:36"
+    }
+  ]
+}

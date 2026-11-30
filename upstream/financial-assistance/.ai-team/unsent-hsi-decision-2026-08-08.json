@@ -1,0 +1,33 @@
+{
+  "system": "hsi",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T13:20:25Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "",
+  "market_context": "decision agent failed \u2014 no market context captured",
+  "rules_checked": [
+    {
+      "rule": "global.agent-output",
+      "status": "block",
+      "detail": "decision agent produced no valid output: file missing: /tmp/nonexistent.json"
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "hsi",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "No LLM decision available \u2014 HOLD by default (missing agent output).",
+      "risk_flags": [
+        "decision-agent failed: file missing: /tmp/nonexistent.json"
+      ]
+    }
+  ],
+  "overall": "HOLD",
+  "summary": "LLM decision job failed (file missing: /tmp/nonexistent.json). Defaulted to HOLD \u2014 no trades advised.",
+  "errors": [
+    "decision-agent failed: file missing: /tmp/nonexistent.json",
+    "manual check of system logs advised"
+  ]
+}

@@ -1,0 +1,240 @@
+//@version=6
+strategy('S&R Zone Mean Reversion', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000, max_boxes_count=200, max_labels_count=200, max_lines_count=50)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Zone Detection'
+i_lookback   = input.int(200,  'Lookback Bars (N)',        minval=50, maxval=2000, group=GRP1)
+i_buckets    = input.int(100,  'Price Buckets',            minval=10, maxval=200, group=GRP1)
+i_merge      = input.int(0,    'Merge Distance (buckets)', minval=0,  maxval=5,   group=GRP1)
+i_active_pct = input.float(40.0, 'Zone Active Threshold (%)', minval=5.0, maxval=90.0, step=5.0, group=GRP1)
+i_max_zone_w = input.int(7, 'Max Zone Width (buckets)', minval=3, maxval=50, group=GRP1)
+
+var string GRP2 = 'Zone Strength Tiers'
+i_weak_min   = input.int(5,   'Weak min bars',            minval=1,  group=GRP2)
+i_medium_min = input.int(15,  'Medium min bars',          minval=5,  group=GRP2)
+i_strong_min = input.int(50,  'Strong min bars',          minval=15, group=GRP2)
+i_major_min  = input.int(150, 'Major min bars',           minval=50, group=GRP2)
+
+var string GRP3 = 'Mean Reversion Entry'
+i_signals    = input.bool(true, 'Enable Signals',              group=GRP3)
+i_min_signal = input.int(15,  'Min Zone Strength',  group=GRP3, minval=1)
+i_proximity_pct = input.float(50.0, 'Proximity (% of zone width)', group=GRP3, minval=10.0, maxval=100.0, step=5.0)
+
+var string GRP4 = 'Risk & Direction'
+i_trade_long  = input.bool(true,  'Trade Longs (zone bottom)',  group=GRP4)
+i_trade_short = input.bool(true,  'Trade Shorts (zone top)',    group=GRP4)
+i_min_rr      = input.float(1.5, 'Min Risk:Reward Multiplier',  group=GRP4, minval=0.0, step=0.5)
+i_session     = input.session('', 'Trading Session (ET)',       group=GRP4)
+i_sl_zone_pct = input.float(25.0, 'SL Zone Overlap (%)',        group=GRP4, minval=0.0, maxval=100.0, step=5.0)
+i_tp_min_dist = input.float(0.30, 'Min TP Distance (%)',        group=GRP4, minval=0.0, step=0.05)
+
+var string GRP5 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP5)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long     = color.new(color.lime,  0)
+col_short    = color.new(color.red,   0)
+
+f_tier(s) => s >= i_major_min ? 'MAJOR' : s >= i_strong_min ? 'STRONG' : s >= i_medium_min ? 'MEDIUM' : 'WEAK'
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ZONE DETECTION
+// ══════════════════════════════════════════════════════════════════════════════
+lo        = ta.lowest (low,  i_lookback)
+hi        = ta.highest(high, i_lookback)
+rng       = hi - lo
+bucket_sz = rng / i_buckets
+
+var float[] hist = array.new_float(200, 0.0)
+enough_bars = bar_index >= i_lookback
+valid_range = bucket_sz > 0.0
+
+if barstate.isconfirmed and enough_bars and valid_range
+    array.fill(hist, 0.0)
+    for i = 0 to i_lookback - 1
+        b_lo = low[i]; b_hi = high[i]
+        b_start = math.max(0, int(math.floor((b_lo - lo) / bucket_sz)))
+        b_end   = math.min(i_buckets - 1, int(math.floor((b_hi - lo) / bucket_sz)))
+        if b_end >= b_start
+            for b = b_start to b_end
+                if b >= 0 and b < 200
+                    array.set(hist, b, array.get(hist, b) + 1.0)
+
+var float[] zone_lo  = array.new_float(0)
+var float[] zone_hi  = array.new_float(0)
+var int[]   zone_str = array.new_int(0)
+
+if barstate.isconfirmed and enough_bars and valid_range
+    array.clear(zone_lo); array.clear(zone_hi); array.clear(zone_str)
+    max_visits = array.max(hist)
+    rel_floor  = math.max(float(i_weak_min), max_visits * i_active_pct / 100.0)
+    in_zone = false; zone_start = 0; zone_visits = 0; gap_count = 0
+    for b = 0 to i_buckets - 1
+        visits = int(array.get(hist, b))
+        active = visits >= rel_floor
+        if in_zone and (b - zone_start) >= i_max_zone_w
+            array.push(zone_lo, lo + zone_start * bucket_sz)
+            array.push(zone_hi, lo + b * bucket_sz)
+            array.push(zone_str, zone_visits)
+            in_zone := false; gap_count := 0; zone_visits := 0
+        if active
+            if not in_zone
+                in_zone := true; zone_start := b; zone_visits := visits; gap_count := 0
+            else
+                zone_visits += visits; gap_count := 0
+        else
+            if in_zone
+                if gap_count < i_merge
+                    gap_count += 1; zone_visits += visits
+                else
+                    z_top = lo + math.max(zone_start + 1, b - gap_count) * bucket_sz
+                    array.push(zone_lo, lo + zone_start * bucket_sz)
+                    array.push(zone_hi, z_top)
+                    array.push(zone_str, zone_visits)
+                    in_zone := false; gap_count := 0; zone_visits := 0
+    if in_zone
+        array.push(zone_lo, lo + zone_start * bucket_sz)
+        array.push(zone_hi, math.min(hi, lo + i_buckets * bucket_sz))
+        array.push(zone_str, zone_visits)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SESSION FILTER
+// ══════════════════════════════════════════════════════════════════════════════
+in_session = not na(time(timeframe.period, i_session, 'America/New_York'))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  MEAN REVERSION — trade zone rejections, not breakouts
+// ══════════════════════════════════════════════════════════════════════════════
+if i_signals and barstate.isconfirmed and enough_bars and strategy.position_size == 0
+    int n = array.size(zone_lo)
+    if n > 0
+        for i = 0 to n - 1
+            zlo  = array.get(zone_lo,  i)
+            zhi  = array.get(zone_hi,  i)
+            zstr = array.get(zone_str, i)
+            zwidth = zhi - zlo
+
+            if zstr < i_min_signal or zwidth <= 0.0
+                continue
+
+            // Price inside zone?
+            inside_zone = close >= zlo and close <= zhi
+            if not inside_zone
+                if i_debug
+                    log.info('[{0}] MR skip — close={1} outside zone=[{2}–{3}]',
+                             bar_index, math.round(close, 2), math.round(zlo, 2), math.round(zhi, 2))
+                continue
+
+            // Proximity check
+            proximity_frac = i_proximity_pct / 100.0
+            dist_to_top    = zhi - close
+            dist_to_bottom = close - zlo
+
+            near_top    = dist_to_top <= zwidth * proximity_frac
+            near_bottom = dist_to_bottom <= zwidth * proximity_frac
+
+            float dir        = 0
+            float sl_val     = na
+            float tp_val     = na
+            string dir_txt = ''
+
+            if near_top and i_trade_short
+                dir     := -1
+                dir_txt := 'SHORT'
+                sl_val  := zhi + zwidth * i_sl_zone_pct / 100.0
+            else if near_bottom and i_trade_long
+                dir     := 1
+                dir_txt := 'LONG'
+                sl_val  := zlo - zwidth * i_sl_zone_pct / 100.0
+            else
+                continue
+
+            // TP: nearest qualifying zone in reversion direction
+            if dir == 1
+                best = float(na)
+                for j = 0 to n - 1
+                    jlo  = array.get(zone_lo,  j)
+                    jstr = array.get(zone_str, j)
+                    if jstr >= i_min_signal and jlo > zhi and jlo > close
+                        if na(best) or jlo < best
+                            best := jlo
+                tp_val := best
+            else
+                best = float(na)
+                for j = 0 to n - 1
+                    jhi  = array.get(zone_hi,  j)
+                    jstr = array.get(zone_str, j)
+                    if jstr >= i_min_signal and jhi < zlo and jhi < close
+                        if na(best) or jhi > best
+                            best := jhi
+                tp_val := best
+
+            // R:R check
+            dirlong = dir == 1
+            risk    = dirlong ? close - sl_val : sl_val - close
+            reward  = na(tp_val) ? float(na) : dirlong ? tp_val - close : close - tp_val
+            rr      = na(reward) or risk <= 0.0 ? float(na) : reward / risk
+
+            if not na(rr) and rr < i_min_rr
+                if i_debug
+                    log.warning('[{0}] SKIP {1} — R:R {2} < {3} | zone=[{4}–{5}] close={6}',
+                                bar_index, dir_txt, math.round(rr, 2), i_min_rr,
+                                math.round(zlo, 2), math.round(zhi, 2), math.round(close, 2))
+                continue
+
+            // Session check
+            if not in_session
+                if i_debug
+                    log.warning('[{0}] SKIP {1} — Outside trading session', bar_index, dir_txt)
+                continue
+
+            // Min TP distance
+            min_move = close * i_tp_min_dist / 100.0
+            tp_too_close = not na(tp_val) and math.abs(tp_val - close) < min_move
+            if tp_too_close
+                if i_debug
+                    log.warning('[{0}] SKIP {1} — TP too close | tp={2} close={3} min={4}',
+                                bar_index, dir_txt, math.round(tp_val, 2), math.round(close, 2), math.round(min_move, 2))
+                continue
+
+            if i_debug
+                log.info('[{0}] MEAN REV {1} | zone=[{2}–{3}] str={4} tier={5} | close={6} | dist_bnd={7} | SL={8} ({9}) | TP={10} ({11}) | R:R={12}',
+                         bar_index, dir_txt,
+                         math.round(zlo, 2), math.round(zhi, 2), zstr, f_tier(zstr),
+                         math.round(close, 2),
+                         math.round(dirlong ? dist_to_bottom : dist_to_top, 2),
+                         math.round(sl_val, 2), math.round(risk, 2),
+                         na(tp_val) ? 'none' : str.tostring(math.round(tp_val, 2)),
+                         na(reward) ? 'none' : str.tostring(math.round(reward, 2)),
+                         na(rr)     ? 'none' : str.tostring(math.round(rr, 2)))
+
+            if dirlong
+                strategy.entry('Long', strategy.long)
+                if not na(tp_val)
+                    strategy.exit('Long Exit', from_entry='Long', stop=sl_val, limit=tp_val)
+                else
+                    strategy.exit('Long Exit', from_entry='Long', stop=sl_val)
+                label.new(bar_index, low, '▲ LONG MR',
+                          color=col_long, textcolor=color.white,
+                          style=label.style_label_up, size=size.small)
+            else
+                strategy.entry('Short', strategy.short)
+                if not na(tp_val)
+                    strategy.exit('Short Exit', from_entry='Short', stop=sl_val, limit=tp_val)
+                else
+                    strategy.exit('Short Exit', from_entry='Short', stop=sl_val)
+                label.new(bar_index, high, '▼ SHORT MR',
+                          color=col_short, textcolor=color.white,
+                          style=label.style_label_down, size=size.small)
+
+            break

@@ -1,0 +1,144 @@
+# Event durability: k8s expires events after ~1h. This exporter snapshots
+# `kubectl get events -A` every 60s to a PVC (7d rotation) AND echoes new
+# events to stdout (durable via container logs). Next post-mortem has data.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: event-exporter
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: event-exporter
+rules:
+- apiGroups: [""]
+  resources: [events]
+  verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: event-exporter
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: event-exporter
+subjects:
+- kind: ServiceAccount
+  name: event-exporter
+  namespace: monitoring
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: events-data
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 3Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: event-exporter
+  namespace: monitoring
+data:
+  exporter.py: |
+    # stdlib only: list events via in-cluster API, snapshot to PVC + stdout.
+    import json, os, ssl, time, urllib.request
+
+    HOST = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
+    PORT = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
+    DATA = "/data"
+    TOKEN = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
+    CTX = ssl.create_default_context(
+        cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+
+    def get_events():
+        req = urllib.request.Request(
+            "https://%s:%s/api/v1/events" % (HOST, PORT),
+            headers={"Authorization": "Bearer " + TOKEN,
+                     "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=20, context=CTX) as r:
+            return json.load(r).get("items", [])
+
+    def prune():
+        # 7d rotation (matches Prometheus retention)
+        now = time.time()
+        for f in os.listdir(DATA):
+            if f.startswith("events-") and f.endswith(".jsonl"):
+                p = os.path.join(DATA, f)
+                if now - os.path.getmtime(p) > 7 * 86400:
+                    os.remove(p)
+
+    os.makedirs(DATA, exist_ok=True)
+    prune()
+    try:
+        seen = {e.get("metadata", {}).get("uid") for e in get_events()}
+    except Exception as e:
+        print("event-exporter: baseline failed: %s" % e, flush=True)
+        seen = set()
+    print("event-exporter: baseline captured (%d events), watching..." % len(seen), flush=True)
+    while True:
+        time.sleep(60)
+        ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        try:
+            items = get_events()
+        except Exception as e:
+            print("event-exporter: fetch failed: %s" % e, flush=True)
+            continue
+        fresh = [e for e in items if e.get("metadata", {}).get("uid") not in seen]
+        seen = {e.get("metadata", {}).get("uid") for e in items}
+        if not fresh:
+            continue
+        with open(os.path.join(DATA, "events-%s.jsonl" % day), "a") as f:
+            for e in fresh:
+                f.write(json.dumps({"captured": ts, "event": e}) + "\n")
+        for e in fresh:
+            ns = (e.get("metadata") or {}).get("namespace", "")
+            reason = e.get("reason", "")
+            msg = (e.get("message") or "")[:220]
+            obj = ".".join([e.get("involvedObject", {}).get("kind", ""),
+                            e.get("involvedObject", {}).get("name", "")])
+            if (ns == "trading" or "Failed" in reason
+                    or e.get("type") == "Warning" or "Pressure" in reason
+                    or "OOM" in reason or "Kill" in reason):
+                print("EVENT %s %s/%s %s: %s" % (ts, ns, obj, reason, msg), flush=True)
+        print("event-exporter: +%d events" % len(fresh), flush=True)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: event-exporter
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: event-exporter
+  template:
+    metadata:
+      labels:
+        app: event-exporter
+    spec:
+      serviceAccountName: event-exporter
+      containers:
+      - name: exporter
+        image: python:3.12-slim
+        command: ["python3", "/scripts/exporter.py"]
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {cpu: 100m, memory: 128Mi}
+        volumeMounts:
+        - {mountPath: /data, name: data}
+        - {mountPath: /scripts/exporter.py, name: scripts, subPath: exporter.py}
+      volumes:
+      - persistentVolumeClaim: {claimName: events-data}
+        name: data
+      - configMap: {name: event-exporter}
+        name: scripts

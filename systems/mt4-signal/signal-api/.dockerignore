@@ -1,0 +1,6 @@
+.git
+.gitignore
+coverage.out
+tmp
+*.log
+data

@@ -1,0 +1,40 @@
+# Alertmanager → Telegram (existing bot). Bot token comes from the
+# alertmanager-telegram secret mounted at /etc/alertmanager/telegram/bot-token
+# (HUMAN step in README — token never lives in this repo).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: monitoring
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 5m
+    templates:
+    - /etc/alertmanager/trading.tmpl
+    route:
+      receiver: telegram-trading
+      group_wait: 30s
+      group_interval: 2m
+      repeat_interval: 1h
+      routes:
+      - matchers: ['severity =~ "critical|warning"']
+        receiver: telegram-trading
+        continue: false
+    receivers:
+    - name: telegram-trading
+      telegram_configs:
+      - bot_token_file: /etc/alertmanager/telegram/bot-token
+        chat_id: 643890230
+        parse_mode: HTML
+        message: '{{ template "trading.message" . }}'
+  trading.tmpl: |
+    {{ define "trading.message" -}}
+    <b>{{ .Status | toUpper }} [{{ len .Alerts }}]</b> {{ .GroupLabels.SortedPairs.Values | join " " }}
+    {{ range .Alerts -}}
+    ----
+    <b>{{ .Annotations.summary }}</b>
+    {{ .Annotations.description }}
+    <i>ns={{ .Labels.namespace }} pod={{ .Labels.pod }} severity={{ .Labels.severity }} starts={{ .StartsAt.Format "15:04:05Z" }}</i>
+    {{- end }}
+    {{- end }}

@@ -1,0 +1,36 @@
+//@version=6
+strategy('Consec Reversal Debug', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+var int consec_up = 0
+var int consec_down = 0
+
+if close > open
+    consec_up += 1
+    consec_down := 0
+else if close < open
+    consec_up := 0
+    consec_down += 1
+else
+    consec_up := 0
+    consec_down := 0
+
+log.info('bar=' + str.tostring(bar_index) + ' close=' + str.tostring(close) + ' open=' + str.tostring(open) + ' up=' + str.tostring(consec_up) + ' down=' + str.tostring(consec_down))
+
+long_signal = consec_down >= 5 and close > open
+short_signal = consec_up >= 5 and close < open
+
+if long_signal
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=close * 0.99, limit=close * 1.02)
+    log.info('LONG REV ENTRY')
+
+if short_signal
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=close * 1.01, limit=close * 0.98)
+    log.info('SHORT REV ENTRY')

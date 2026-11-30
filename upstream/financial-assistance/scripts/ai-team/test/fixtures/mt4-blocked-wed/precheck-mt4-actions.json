@@ -1,0 +1,1 @@
+{"items":[{"id":"mt4-wti-bleed","severity":"critical","title":"WTI rolling WR 8% over 20 trades (floor 25%)"},{"id":"mt4-cb-halted","severity":"critical","title":"Circuit breaker TRIPPED/HALTED"},{"id":"mt4-starved","severity":"warning","title":"BTCUSD + USDINDEX no signals > 48h"}],"count":3}

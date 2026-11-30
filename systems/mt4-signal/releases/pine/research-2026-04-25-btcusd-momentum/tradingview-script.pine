@@ -1,0 +1,58 @@
+//@version=6
+strategy('BTCUSD Momentum M1', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// Pure momentum — no zones, no S&R, no consolidation.
+// Enter when price momentum is strongly directional.
+
+var string GRP1 = 'Momentum'
+i_roc_len = input.int(20, 'ROC Period (bars)', minval=5, maxval=100, group=GRP1)
+i_roc_threshold = input.float(0.30, 'ROC Threshold (%)', minval=0.1, maxval=5.0, step=0.05,
+               tooltip='Enter when Rate-of-Change exceeds this threshold. 0.30% in 20 bars on M1 = strong momentum burst.')
+
+var string GRP2 = 'Risk'
+i_atr_period = input.int(14, 'ATR Period', group=GRP2, minval=5)
+i_sl_mult = input.float(2.0, 'SL Multiplier (× ATR)', group=GRP2, minval=0.5, maxval=5.0, step=0.5)
+i_tp_mult = input.float(4.0, 'TP Multiplier (× ATR)', group=GRP2, minval=1.0, maxval=10.0, step=0.5)
+
+var string GRP3 = 'Direction Filter'
+i_use_ema_filter = input.bool(true, 'Use EMA Direction Filter', group=GRP3)
+i_dir_ema = input.int(2000, 'EMA Length', group=GRP3, minval=200)
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Debug', group=GRP4)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+roc_val = ta.roc(close, i_roc_len)
+atr_val = ta.atr(i_atr_period)
+ema_dir = ta.ema(close, i_dir_ema)
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+bull_momentum = roc_val > i_roc_threshold
+bear_momentum = roc_val < -i_roc_threshold
+
+// Direction filter: only trade with the trend
+trend_bull = not i_use_ema_filter or close > ema_dir
+trend_bear = not i_use_ema_filter or close < ema_dir
+
+// ── Entry ────────────────────────────────────────────────────────────────────
+if bull_momentum and trend_bull and strategy.position_size <= 0
+    sl = close - (atr_val * i_sl_mult)
+    tp = close + (atr_val * i_tp_mult)
+    if i_debug
+        log.info('MOMENTUM LONG | close={0} roc={1}% atr={2}', math.round(close, 2), math.round(roc_val, 2), math.round(atr_val, 2))
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+
+if bear_momentum and trend_bear and strategy.position_size >= 0
+    sl = close + (atr_val * i_sl_mult)
+    tp = close - (atr_val * i_tp_mult)
+    if i_debug
+        log.info('MOMENTUM SHORT | close={0} roc={1}% atr={2}', math.round(close, 2), math.round(roc_val, 2), math.round(atr_val, 2))
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)

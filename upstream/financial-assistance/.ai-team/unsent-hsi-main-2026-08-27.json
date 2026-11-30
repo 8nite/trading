@@ -1,0 +1,126 @@
+{
+  "system": "hsi",
+  "phase": null,
+  "date": "2026-08-27",
+  "generated_at": "2026-08-27T08:38:39.907365Z",
+  "status": "warning",
+  "behavior_status": "degraded",
+  "headline": "No trades: 26 HOLD in band, 3 CALL gated by conviction; dashboard unreachable",
+  "summary": [
+    "29 decisions / 29 skips / 0 trades; 0 HOLD band violations (all final_prob 0.497-0.529 in [0.45,0.55])",
+    "3 CALL probes (01:00-01:30 UTC) blocked by conviction gate (max conf 0.070 < 0.15); 0 true fires",
+    "26 NO_EDGE skips (89%) \u2014 expected no-trade stretch, not an anomaly",
+    "All 29 rows carry full 11 signals + 10 weights; all 7 HKT hours covered, 0 missing hours",
+    "Dashboard prechecks unreachable (all 5 files) \u2014 degraded observability; journal/logs internally consistent"
+  ],
+  "metrics": {
+    "decisions": 29,
+    "skips": 29,
+    "trades": 0,
+    "hold_count": 26,
+    "call_count": 3,
+    "put_count": 0,
+    "hold_band_violations": 0,
+    "true_fires": 0,
+    "fired_but_unfilled": 0,
+    "no_edge_skips": 26,
+    "conviction_low_skips": 2,
+    "no_liquid_option_skips": 1,
+    "final_prob_min": 0.497,
+    "final_prob_max": 0.5409,
+    "final_prob_avg": 0.5085,
+    "confidence_max": 0.0695,
+    "confidence_gate": 0.15,
+    "iv_percentile_avg": 0.1,
+    "extra_poll_1323_hkt": 1
+  },
+  "decisions": [
+    "No trades opened or closed; 26 HOLD in no-trade band (NO_EDGE), 3 CALL correctly gated by conviction",
+    "No config or threshold change warranted; HOLD dominance is expected NO_EDGE stretch",
+    "Dashboard unreachability flagged as observability gap \u2014 no trading-system fix to apply"
+  ],
+  "memory_path": "/home/herbert/financial-assistance/hsi/memory/ai-team/2026-08-27-main.md",
+  "errors": [
+    "dashboard prechecks unreachable: all 5 precheck-hsi-*.json return {\"error\":\"unreachable\"} \u2014 quality/health/actions/approvals/executions unavailable; journal/logs used as source of truth"
+  ],
+  "health_checks": [
+    {
+      "id": "hsi.decision-cadence",
+      "name": "Decision cadence ~28 runs in HKT market hours",
+      "expected": "~28 decision runs 09:30-16:00 HKT; 0 missing hours",
+      "actual": "29 decisions 09:00-15:45 HKT hourly {09:4,10:4,11:4,12:4,13:5,14:4,15:4} 0 missing hours (+1 extra poll at 13:23 HKT)",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.signal-completeness",
+      "name": "Full 9-signal probs + weights on every decision",
+      "expected": "every kind:decision carries 11 signals + 10 weights",
+      "actual": "29/29 rows carry 11 signals + 10 weights; verified len==11/10",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.no-trade-band",
+      "name": "No-trade band [0.45,0.55] respected for HOLD",
+      "expected": "every HOLD final_prob in [0.45,0.55]",
+      "actual": "26 HOLD final_prob 0.4970-0.5285 all inside band; 0 violations",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.fired-fills",
+      "name": "Fired CALL/PUT produce fills",
+      "expected": "fired (trade_blocked falsy + conf>=0.15) have matching fills",
+      "actual": "0 true fires (3 CALL with trade_blocked falsy but conf 0.055-0.070 < gate 0.15); 0 kind:trade rows; 0 fired-but-unfilled",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.journal-truth",
+      "name": "Journal is source of truth; state sidecars consistent",
+      "expected": "positions match journal; no drift",
+      "actual": "journal 58 rows (29d+29s+0t); 0 open anywhere; 2 vestigial sidecars no live legs; monitor 0 positions checked",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.logs-clean",
+      "name": "No unexplained errors in logs",
+      "expected": "0 ERROR/traceback for target date",
+      "actual": "0 ERROR/traceback dated 2026-08-27; warnings are expected time_window_blocked and yf_empty fallback",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.time-window-gate",
+      "name": "Time-window gating (lunch/auction/outside-window)",
+      "expected": "lunch 12:00-13:00 absolute block, 15:45 auction block, outside-window gates",
+      "actual": "4 lunch ABSOLUTE blocks, 7 outside-window blocks, 2 auction blocks \u2014 all expected; 0 fired signals suppressed",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.dashboard-prechecks",
+      "name": "Dashboard precheck files reachable",
+      "expected": "precheck-hsi-quality/health/actions/approvals/executions are reachable JSON",
+      "actual": "all 5 files return {\"error\":\"unreachable\"}; journal/logs used as fallback",
+      "status": "warn",
+      "severity": "warning",
+      "source": "dashboard-detector"
+    }
+  ],
+  "anomalies": [
+    "Dashboard prechecks unreachable: all 5 files {\"error\":\"unreachable\"} \u2014 observability degraded; journal/logs are fallback source",
+    "Extra poll at 13:23 HKT (hour 13 has 5 decisions vs 4): 7-min gaps 13:15->13:23->13:30, not a missing hour; no signal discontinuity"
+  ],
+  "fix_attempts": [],
+  "pending_approvals": []
+}

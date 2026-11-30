@@ -1,0 +1,70 @@
+//@version=6
+strategy('Simple EMA Trend Follower', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+i_ema_len     = input.int(50, 'Trend EMA Length')
+i_trade_long  = input.bool(true,  'Trade Longs')
+i_trade_short = input.bool(true,  'Trade Shorts')
+i_session     = input.session('',  'Trading Session (ET)')
+i_sl_atr_mult = input.float(2.0, 'Stop Loss (× ATR)', step=0.1)
+i_tp_rr       = input.float(2.0, 'Take Profit R:R', step=0.1)
+i_max_sl_pts  = input.float(0.0, 'Max Stop Loss (pts, 0=unlimited)')
+i_min_tp_pct  = input.float(0.10, 'Min TP Distance (%)')
+i_min_bars_between = input.int(5, 'Min Bars Between Trades')
+i_debug       = input.bool(true, 'Enable Debug Logs')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SIGNALS
+// ══════════════════════════════════════════════════════════════════════════════
+ema = ta.ema(close, i_ema_len)
+atr = ta.atr(14)
+
+in_session = i_session == '' or time(timeframe.period, i_session) != 0
+
+// Simple trend entry: price crosses EMA in trend direction
+long_signal  = ta.crossover(close, ema) and i_trade_long and in_session
+short_signal = ta.crossunder(close, ema) and i_trade_short and in_session
+
+var int last_entry_bar = -9999
+if bar_index - last_entry_bar < i_min_bars_between
+    long_signal  := false
+    short_signal := false
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXECUTION
+// ══════════════════════════════════════════════════════════════════════════════
+plot(ema, 'EMA', color=color.new(color.blue, 0), linewidth=2)
+
+if long_signal
+    sl = close - i_sl_atr_mult * atr
+    tp = close + (close - sl) * i_tp_rr
+    if i_max_sl_pts > 0 and close - sl > i_max_sl_pts
+        sl := close - i_max_sl_pts
+    if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+        tp := na
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('LONG EMA | close=' + str.tostring(close) + ' ema=' + str.tostring(ema))
+
+if short_signal
+    sl = close + i_sl_atr_mult * atr
+    tp = close - (sl - close) * i_tp_rr
+    if i_max_sl_pts > 0 and sl - close > i_max_sl_pts
+        sl := close + i_max_sl_pts
+    if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+        tp := na
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('SHORT EMA | close=' + str.tostring(close) + ' ema=' + str.tostring(ema))

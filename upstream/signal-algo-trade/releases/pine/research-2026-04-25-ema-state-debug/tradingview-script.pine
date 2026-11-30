@@ -1,0 +1,39 @@
+//@version=6
+strategy('EMA State Debug', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+ema = ta.ema(close, 50)
+
+var bool in_bull_mode = false
+var bool in_bear_mode = false
+var int bars_above_ema = 0
+var int bars_below_ema = 0
+
+if close > ema
+    bars_above_ema += 1
+    bars_below_ema := 0
+else
+    bars_above_ema := 0
+    bars_below_ema += 1
+
+if bars_above_ema >= 5
+    in_bull_mode := true
+    in_bear_mode := false
+if bars_below_ema >= 5
+    in_bear_mode := true
+    in_bull_mode := false
+
+log.info('bar=' + str.tostring(bar_index) + ' close=' + str.tostring(close) + ' ema=' + str.tostring(ema) + ' above=' + str.tostring(bars_above_ema) + ' below=' + str.tostring(bars_below_ema) + ' bull=' + str.tostring(in_bull_mode) + ' bear=' + str.tostring(in_bear_mode))
+
+if in_bull_mode
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=close * 0.99, limit=close * 1.02)
+
+if in_bear_mode
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=close * 1.01, limit=close * 0.98)

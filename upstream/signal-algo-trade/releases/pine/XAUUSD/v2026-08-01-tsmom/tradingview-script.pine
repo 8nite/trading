@@ -1,0 +1,183 @@
+// XAUUSD (Gold) — Time-Series Momentum (TSMOM) — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — evaluates 12-month return once per month
+// Commission: cash_per_contract, $2.05 / Slippage: 1 / XAUUSD at ~$1900
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (time-series-momentum-effect.py)
+//   Reference: Moskowitz, Ooi & Pedersen (2012), "Time Series Momentum"
+//   Reported Sharpe 0.576, monthly rebalance, 58-futures universe.
+//   Single-symbol port — loses the covariance-matrix diversification of the original.
+//
+// ⚠ SHADOWS XAUUSD_v2026-05-22-recalibrated.pine (S&R breakout). The S&R breakout
+//   will stop running for XAUUSD.
+//
+// Time-Series Momentum (TSMOM) — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: The sign of trailing 12-month excess return predicts next-month
+// direction across all asset classes. Long when the momentum is positive, flat
+// (or short) when negative. Position size is scaled inversely to recent
+// volatility to equalize risk across regimes.
+//
+// SIGNAL RULES
+//   Signal   = trailing 12-month return (252 trading days)
+//   Entry    = monthly: long if 12M return > 0, short if < 0
+//   Exit     = flip at next monthly evaluation when sign changes
+//   Sizing   = inverse-vol (optional): qty = target_vol / hist_vol, capped at 4×
+//   Cash     = flat when 12M return ≈ 0 (neutral band) or direction disabled
+//
+// WHY IT WORKS (per the paper): time-series momentum is pervasive — past returns
+// predict future returns across 58 futures, 1985–2009. The edge persists because
+// investors underreact to information initially, then herd later. The effect is
+// strongest at 12-month lookback and weakest at 1-month (short-term reversal
+// dominates very short horizons).
+//
+// Current default config (canonical, no optimization applied)
+//   Period=252 | Long+Short | VolScale=ON (10% target, 4× cap, 60d window)
+//   Session='' (24h, gold trades all sessions)
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('TSMOM — XAUUSD', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.percent_of_equity, default_qty_value=100,
+         margin_long=400, margin_short=400,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=1)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Signal'
+i_momentum_period = input.int(252, 'Lookback Period (bars)', minval=20, maxval=500, group=GRP1,
+                    tooltip='Canonical = 252 (12 months). Longer = stronger trend, fewer trades. Shorter = more responsive but more noise.')
+i_neutral_pct    = input.float(0.0, 'Neutral Band (%)', minval=0.0, maxval=10.0, step=0.5, group=GRP1,
+                    tooltip='Skip signal if |12M return| < this %. 0 = always-in-market (Long or Short). 2% = sit cash when momentum is weak. Prevents whipsaw in flat markets.')
+
+var string GRP2 = 'Direction'
+i_trade_long     = input.bool(true,  'Trade Longs',   group=GRP2)
+i_trade_short    = input.bool(false, 'Trade Shorts',  group=GRP2,
+                    tooltip='Takes the opposite side of the momentum signal — historically negative edge for single-symbol. Enable only if the instrument has persistent reversal behavior.')
+
+var string GRP3 = 'Position Sizing'
+i_use_vol_scale  = input.bool(true, 'Volatility Scaling', group=GRP3,
+                    tooltip='Scale position size inversely to recent volatility. Keeps risk constant across quiet and volatile regimes. REQUIRED by the paper.')
+i_target_vol     = input.float(0.10, 'Target Annual Vol', minval=0.02, maxval=0.50, step=0.02, group=GRP3,
+                    tooltip='Trget portfolio volatility (annualized). 0.10 = 10%. Paper default. Higher = more aggressive, lower = more conservative.')
+i_vol_period     = input.int(60,   'Vol Lookback (bars)', minval=20, maxval=120, group=GRP3,
+                    tooltip='Historical vol window. 60 bars ≈ 3 months. Shorter = faster to adapt, more whipsaw. Longer = slower, smoother.')
+i_max_leverage   = input.int(4,    'Max Leverage (×)',    minval=1, maxval=10, group=GRP3,
+                    tooltip='Position size cap. 4 = max 400% equity in the position. Paper uses 4.')
+
+var string GRP4 = 'Session'
+i_session = input.session('', 'Trading Session (ET)', group=GRP4,
+            tooltip='Leave empty for 24h (gold trades all sessions).')
+
+var string GRP5 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP5)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long   = color.new(color.lime,   0)
+col_short  = color.new(color.red,    0)
+col_neutral = color.new(color.gray, 60)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INDICATORS
+// ══════════════════════════════════════════════════════════════════════════════
+ret_12m      = bar_index >= i_momentum_period ? close / close[i_momentum_period] - 1 : 0.0
+mom_positive = ret_12m >  i_neutral_pct / 100
+mom_negative = ret_12m < -i_neutral_pct / 100
+mom_neutral  = not mom_positive and not mom_negative
+
+daily_ret = ta.roc(close, 1) / 100
+hist_vol  = ta.stdev(daily_ret, i_vol_period) * math.sqrt(252)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  POSITION SIZE — inverse-vol scalar
+// ══════════════════════════════════════════════════════════════════════════════
+f_qty(vold, target, cap) =>
+    if vold > 0.001 and i_use_vol_scale
+        math.min(target / vold, cap) * 100
+    else
+        100
+
+entry_qty  = f_qty(hist_vol, i_target_vol, i_max_leverage)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  MOMENTUM SIGNAL — evaluate once per calendar month
+// ══════════════════════════════════════════════════════════════════════════════
+month_changed = month(time) != prev_month_track and not na(time)
+var int prev_month_track = 0
+if barstate.isconfirmed and month_changed
+    prev_month_track := month(time)
+in_session    = not na(time(timeframe.period, i_session))
+
+if barstate.isconfirmed and month_changed and in_session and not na(ret_12m)
+    pos = strategy.position_size
+    pos_dir = int(math.sign(pos))
+
+    if mom_positive and i_trade_long
+        if pos_dir <= 0
+            qty = entry_qty
+            strategy.close('Short',  comment='▼ Flip')
+            strategy.entry('Long',  strategy.long,  qty=qty,
+                           comment='▲ MOM +' + str.tostring(math.round(ret_12m * 100, 1)) + '%')
+            label.new(bar_index, low,
+                      '▲ LONG\n12M=' + str.tostring(math.round(ret_12m * 100, 1)) + '%\nvol=' + str.tostring(math.round(hist_vol * 100, 1)) + '% q=' + str.tostring(math.round(qty)),
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY LONG ▲ TSMOM | 12M={1}% vol={2}% qty={3}% | close={4}',
+                         bar_index, math.round(ret_12m * 100, 2), math.round(hist_vol * 100, 2),
+                         math.round(qty), math.round(close, 2))
+        else
+            if i_debug
+                log.info('[{0}] HOLD LONG | 12M={1}% vol={2}%',
+                         bar_index, math.round(ret_12m * 100, 2), math.round(hist_vol * 100, 2))
+
+    else if mom_negative and i_trade_short
+        if pos_dir >= 0
+            qty = entry_qty
+            strategy.close('Long',   comment='▲ Flip')
+            strategy.entry('Short', strategy.short, qty=qty,
+                           comment='▼ MOM ' + str.tostring(math.round(ret_12m * 100, 1)) + '%')
+            label.new(bar_index, high,
+                      '▼ SHORT\n12M=' + str.tostring(math.round(ret_12m * 100, 1)) + '%\nvol=' + str.tostring(math.round(hist_vol * 100, 1)) + '% q=' + str.tostring(math.round(qty)),
+                      color=col_short, textcolor=color.white,
+                      style=label.style_label_down, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY SHORT ▼ TSMOM | 12M={1}% vol={2}% qty={3}% | close={4}',
+                         bar_index, math.round(ret_12m * 100, 2), math.round(hist_vol * 100, 2),
+                         math.round(qty), math.round(close, 2))
+        else
+            if i_debug
+                log.info('[{0}] HOLD SHORT | 12M={1}% vol={2}%',
+                         bar_index, math.round(ret_12m * 100, 2), math.round(hist_vol * 100, 2))
+
+    else
+        // neutral signal or direction disabled → flat
+        if pos != 0
+            strategy.close('Long',  comment='▼ Neutral')
+            strategy.close('Short', comment='▲ Neutral')
+            if i_debug
+                log.info('[{0}] CASH — neutral/flat | 12M={1}% | closed position',
+                         bar_index, math.round(ret_12m * 100, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  MOMENTUM INDICATOR LINE — visual reference (plot 12M return band)
+// ══════════════════════════════════════════════════════════════════════════════
+plotshape(mom_positive ? close : na, title='Long Signal', location=location.belowbar,
+          color=col_long, style=shape.triangleup, size=size.tiny)
+plotshape(mom_negative ? close : na, title='Short Signal', location=location.abovebar,
+          color=col_short, style=shape.triangledown, size=size.tiny)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log when position closes
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

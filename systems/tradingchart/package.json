@@ -1,0 +1,26 @@
+{
+  "name": "tradingchart",
+  "version": "1.0.0",
+  "description": "TradingView-like charting application with Pine Script engine",
+  "type": "module",
+  "scripts": {
+    "start": "NODE_ENV=production node server/index.js",
+    "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "server": "node --watch server/index.js",
+    "client": "vite --port 5173",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "csv-parse": "^5.5.6",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "lightweight-charts": "^5.1.0",
+    "mongodb": "^6.8.0",
+    "multer": "^1.4.5-lts.1"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "vite": "^5.4.0"
+  }
+}

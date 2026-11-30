@@ -1,0 +1,73 @@
+# Fetcher pipeline (main.py: Gamma markets + history + system_status.json).
+# The api Deployment never runs it, so without this the markets/predictions
+# API serves a stale ephemeral DB forever. One-shot `python main.py` per run
+# against the SHARED PVC file (ENGINE_DB_PATH) the api Deployment reads.
+#
+# Predictions stay OFF (PREDICT_ENABLED=0) by design: the predictor shells to
+# the `opencode` CLI (a node app, ~200MB+) which is not in this slim image.
+# Predictions run on the always-on local box where the CLI exists; the
+# cluster delivers markets/history. Don't flip to "1" without shipping the
+# CLI in the image first.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: polymarket-fetch
+  namespace: trading
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Hang guard: a proxy-drop retry loop can wedge a fetch pod forever,
+      # and with concurrencyPolicy: Forbid one stuck job blocks all later
+      # cycles (2026-11-18 outage: 37h stuck, zero fetches). Healthy cycles
+      # run ~7-13m; kill anything past 25m.
+      activeDeadlineSeconds: 1500
+      template:
+        spec:
+          restartPolicy: OnFailure
+          # Same uid as the api Deployment (appuser in the image): both
+          # processes share the sqlite file, so they must agree on ownership.
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+            - name: fetch
+              # Keep in sync with the engine tag: the registry keeps ~13
+              # tags, a pruned tag fails silently every 15min AND with
+              # concurrencyPolicy Forbid one stuck job blocks all fetches
+              # (outage 2026-10-27/28, cluster-patched then pinned here).
+              image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+              imagePullPolicy: Always
+              command: ["python", "main.py"]
+              env:
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+                # Hong Kong Egress Proxy (AWS Lightsail ap-east-1)
+                - name: HTTP_PROXY
+                  value: "http://18.166.252.24:8888"
+                - name: HTTPS_PROXY
+                  value: "http://18.166.252.24:8888"
+                - name: NO_PROXY
+                  value: "localhost,127.0.0.1,.cluster.local,.trading.svc,10.0.0.0/8,polymarket"
+                - name: ENGINE_DB_PATH
+                  value: "/app/data/polymarket.db"
+                - name: PREDICT_ENABLED
+                  value: "0"
+              volumeMounts:
+                - name: engine-data
+                  mountPath: /app/data
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"
+          volumes:
+            - name: engine-data
+              persistentVolumeClaim:
+                claimName: polymarket-data

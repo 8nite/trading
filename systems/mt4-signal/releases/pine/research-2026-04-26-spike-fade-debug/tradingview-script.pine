@@ -1,0 +1,28 @@
+//@version=6
+strategy('Spike Fade Debug', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+_atr = ta.atr(14)
+bar_range = high - low
+bar_pos   = bar_range > 0.0 ? (close - low) / bar_range * 100.0 : 50.0
+
+is_spike   = not na(_atr) and bar_range > _atr * 1.5
+close_high = bar_pos > 60.0
+close_low  = bar_pos < 40.0
+
+log.info('bar={0} range={1} atr={2} spike={3} pos={4} ch={5} cl={6}',
+         bar_index, math.round(bar_range, 2), math.round(_atr, 2),
+         is_spike, math.round(bar_pos, 1), close_high, close_low)
+
+if is_spike[1] and close_high[1]
+    strategy.entry('Short', strategy.short)
+    strategy.exit('SX', from_entry='Short', stop=close * 1.02, limit=close * 0.98)
+
+if is_spike[1] and close_low[1]
+    strategy.entry('Long', strategy.long)
+    strategy.exit('LX', from_entry='Long', stop=close * 0.98, limit=close * 1.02)

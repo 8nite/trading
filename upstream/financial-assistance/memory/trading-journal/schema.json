@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TradeRecommendation",
+  "description": "Structured trade recommendation for financial-assistance trading system",
+  "type": "object",
+  "required": [
+    "ticker",
+    "rating",
+    "signal_date"
+  ],
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10
+    },
+    "rating": {
+      "type": "string",
+      "enum": [
+        "STRONG_BUY",
+        "HOLD",
+        "STRONG_SELL",
+        "SELL",
+        "BUY"
+      ]
+    },
+    "signal_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "entry_price_min": {
+      "type": "number",
+      "minimum": 0
+    },
+    "entry_price_max": {
+      "type": "number",
+      "minimum": 0
+    },
+    "stop_loss": {
+      "type": "number",
+      "minimum": 0
+    },
+    "take_profit_min": {
+      "type": "number",
+      "minimum": 0
+    },
+    "take_profit_max": {
+      "type": "number",
+      "minimum": 0
+    },
+    "factors": {
+      "type": "object",
+      "properties": {
+        "momentum": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "quality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sentiment": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sector_strength": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "graph_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
+    "composite_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "recommend_reason": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "risk_remarks": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "position_size_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "sector": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "filled",
+        "partial",
+        "closed",
+        "cancelled"
+      ]
+    },
+    "price_tracking": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "price": {
+            "type": "number"
+          },
+          "unrealized_pnl_pct": {
+            "type": "number"
+          },
+          "days_held": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

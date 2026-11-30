@@ -1,0 +1,7 @@
+# metric_direction: higher_is_better
+# verify: npx vitest run --coverage --retry 2 2>&1 | awk '/^Lines/{gsub(/%/,"",$3); print $3}' (retry = documented noise handling for VAL-OVERSIGHT-070 timing flake)
+# guard: npx tsc --noEmit
+iteration	timestamp	commit	metric	delta	guard	guard-metric	status	description
+0	2026-09-23T01:50Z	b62697d	52.81	0.0	tsc	pass	baseline (Lines %; an earlier 54.42 reading came from a no-retry config and is superseded — different Verify, invalid comparison)
+1	2026-09-23T02:08Z	320bc01b29af478ee54d0591dcadabadfeee5d3a	53.22	+0.41	tsc	pass	keep	hsi-social.ts 0→100% lines (+5 tests, 120/120 pass, tsc clean)
+2	2026-09-23T02:12Z	d9d7d5c15d19d79cf77584e81fdcca8b4bf19f5a	54.42	+1.20	tsc	pass-after-1-rework	keep	social.ts 3.44→93.1% lines (+8 tests, 128/128 pass; guard caught mem.db typing slip, fixed, re-verified)

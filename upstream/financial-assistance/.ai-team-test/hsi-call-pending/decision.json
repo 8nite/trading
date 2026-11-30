@@ -1,0 +1,62 @@
+{
+  "system": "hsi",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T17:02:30Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/financial-assistance/.ai-team-test/hsi-call-pending/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "HSI cash 17980.2, +1.8% (precheck-hsi-market.json) \u2014 19.8 pts below the 18000 strike; IV 21.0 below mid (constructive), news sentiment +0.40 bullish (state-summary.txt). Model v07u fired CALL 0.581 at 15:25 HKT with trade_blocked=false, fill still pending (precheck-hsi-actions.json).",
+  "rules_checked": [
+    {
+      "rule": "hsi.model-only",
+      "status": "pass",
+      "detail": "final_prob 0.581 > upper band 0.53 \u2192 CALL; no model override, direction taken as-is"
+    },
+    {
+      "rule": "hsi.band",
+      "status": "pass",
+      "detail": "band [0.47, 0.53] (v07u); final_prob 0.581, spread 0.48 quoted"
+    },
+    {
+      "rule": "hsi.conviction",
+      "status": "pass",
+      "detail": "|0.581 \u2212 0.53| = 0.051 \u2265 0.03 gate; spread 0.48 \u2264 0.60 gate \u2192 CALL conviction-valid"
+    },
+    {
+      "rule": "hsi.fired-unfilled",
+      "status": "warn",
+      "detail": "CALL fired 15:25 HKT, trade_blocked=false, fill pending (action severity warning; fills_30d 0; exposure legs empty) \u2014 echo model direction, no additional size until resolved"
+    },
+    {
+      "rule": "hsi.sizing",
+      "status": "pass",
+      "detail": "size_hint = model's own fired 2 lots, never more; cap floor active (noted)"
+    },
+    {
+      "rule": "hsi.no-edge-ok",
+      "status": "pass",
+      "detail": "27 prior NO_EDGE HOLDs (final_prob 0.510\u20130.518) expected/healthy, no invented trade"
+    },
+    {
+      "rule": "hsi.iv-sentiment",
+      "status": "pass",
+      "detail": "IV 21.0 / news +0.40 tilt only within formula; never flips HOLD\u2192CALL/PUT"
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "HSI",
+      "action": "CALL",
+      "confidence": 0.82,
+      "size_hint": "2 lots @ 18000, model fired; no adds until fill",
+      "rationale": "Model v07u final_prob 0.581 clears band (0.581 > 0.53, dist 0.051 \u2265 0.03, spread 0.48 \u2264 0.60, model confidence 0.82 \u2265 floor 0.70) and was fired 15:25 HKT with trade_blocked=false \u2014 echo the model's direction per hsi.fired-unfilled, no additional size while the fill resolves. Positions flat; no SELL/PUT read; no invented trade.",
+      "risk_flags": [
+        "CALL fired 15:25 HKT, fill pending",
+        "no additional size until fill resolves",
+        "HSI 19.8 pts below 18000 strike"
+      ]
+    }
+  ],
+  "overall": "CALL",
+  "summary": "Model read 0.581 CALL (band [0.47,0.53], dist 0.051, spread 0.48) fired at 15:25 HKT, fill pending; echo CALL at the model's 2-lot size with no adds until the fill resolves. HSI +1.8% at 17980.2.",
+  "errors": []
+}

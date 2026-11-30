@@ -1,0 +1,57 @@
+# node-exporter: host CPU/mem/disk metrics for node-pressure alerts.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: node-exporter
+  template:
+    metadata:
+      labels:
+        app: node-exporter
+    spec:
+      hostNetwork: true
+      hostPID: true
+      containers:
+      - name: node-exporter
+        image: prom/node-exporter:v1.9.1
+        args:
+        - --path.procfs=/host/proc
+        - --path.sysfs=/host/sys
+        - --path.rootfs=/host/root
+        - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker|var/lib/kubelet/pods)($|/)
+        ports:
+        - containerPort: 9100
+          hostPort: 9100
+          name: metrics
+        resources:
+          requests: {cpu: 25m, memory: 32Mi}
+          limits: {cpu: 200m, memory: 128Mi}
+        volumeMounts:
+        - {mountPath: /host/proc, mountPropagation: HostToContainer, name: proc, readOnly: true}
+        - {mountPath: /host/sys, mountPropagation: HostToContainer, name: sys, readOnly: true}
+        - {mountPath: /host/root, mountPropagation: HostToContainer, name: root, readOnly: true}
+      volumes:
+      - {hostPath: {path: /proc}, name: proc}
+      - {hostPath: {path: /sys}, name: sys}
+      - {hostPath: {path: /}, name: root}
+      tolerations:
+      - operator: Exists
+---
+# ClusterIP fronting the host-networked exporter so Prometheus scrapes via DNS.
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-exporter
+  namespace: monitoring
+spec:
+  clusterIP: None
+  selector:
+    app: node-exporter
+  ports:
+  - name: metrics
+    port: 9100
+    targetPort: 9100

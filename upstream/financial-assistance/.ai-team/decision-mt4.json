@@ -1,0 +1,198 @@
+{
+  "date": "2026-11-20",
+  "decisions": [
+    {
+      "action": "HOLD",
+      "confidence": 0.75,
+      "rationale": "Signal flow healthy (2 CONSUMED today incl str 372 MAJOR); flat book plus selective long-only regime gives no rule-grounded BUY.",
+      "risk_flags": [
+        "no open edge",
+        "selective long-only regime"
+      ],
+      "rules_checked": [
+        {
+          "detail": "same-day CONSUMED flow, no silence",
+          "rule": "mt4.signal-backed",
+          "status": "pass"
+        },
+        {
+          "detail": "stale_symbols none, M1/H1 fresh",
+          "rule": "mt4.stale-bars",
+          "status": "pass"
+        },
+        {
+          "detail": "no rolling-20 WR in snapshot; no BUY proposed",
+          "rule": "mt4.wr-floor",
+          "status": "warn"
+        },
+        {
+          "detail": "soft day is not a cheap-buy signal",
+          "rule": "mt4.regime",
+          "status": "warn"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "XAUUSD"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.7,
+      "rationale": "Acked 11-19 (<=1 trading day, no starvation); SHORT-only regime with no rolling WR to clear floor and flat book.",
+      "risk_flags": [
+        "rolling WR unknown",
+        "SHORT-only regime"
+      ],
+      "rules_checked": [
+        {
+          "detail": "acked 11-19 within 1 trading day",
+          "rule": "mt4.signal-backed",
+          "status": "pass"
+        },
+        {
+          "detail": "stale_symbols none, H1 current-hour",
+          "rule": "mt4.stale-bars",
+          "status": "pass"
+        },
+        {
+          "detail": "no rolling-20 WR in snapshot; no BUY proposed",
+          "rule": "mt4.wr-floor",
+          "status": "warn"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "BTCUSD"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.8,
+      "rationale": "Ack gap: 16 expired unexecuted last 7d plus today 12:00Z dup-pair EXPIRED and 14:00Z ACTIVE broker-rejected (OrderSend 130).",
+      "risk_flags": [
+        "H1 ack gap",
+        "invalid-stops broker reject"
+      ],
+      "rules_checked": [
+        {
+          "detail": "published today but unacked (M1-only-poll pattern + 130 reject)",
+          "rule": "mt4.signal-backed",
+          "status": "pass"
+        },
+        {
+          "detail": "stale_symbols none, H1 current-hour",
+          "rule": "mt4.stale-bars",
+          "status": "pass"
+        },
+        {
+          "detail": "16 expired-unexecuted last 7d; nothing recommended until acked",
+          "rule": "mt4.ack-discipline",
+          "status": "warn"
+        },
+        {
+          "detail": "no rolling-20 WR in snapshot; no BUY proposed",
+          "rule": "mt4.wr-floor",
+          "status": "warn"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "USDINDEX"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.7,
+      "rationale": "Post-overhaul calibration (Major-only plus risk caps) holding; today's LONG already EA-consumed; no edge to add on flat book.",
+      "risk_flags": [
+        "post-overhaul watch",
+        "no open edge"
+      ],
+      "rules_checked": [
+        {
+          "detail": "same-day CONSUMED flow",
+          "rule": "mt4.signal-backed",
+          "status": "pass"
+        },
+        {
+          "detail": "stale_symbols none; session skips are design",
+          "rule": "mt4.stale-bars",
+          "status": "pass"
+        },
+        {
+          "detail": "no rolling-20 WR in snapshot; no BUY proposed",
+          "rule": "mt4.wr-floor",
+          "status": "warn"
+        },
+        {
+          "detail": "inside validated calibration, no TP/SL invented",
+          "rule": "mt4.calibration",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "WTI"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.75,
+      "rationale": "Flow fine (2 CONSUMED today), sizing gate clear; healthy no-edge read on flat book stays HOLD.",
+      "risk_flags": [
+        "no open edge"
+      ],
+      "rules_checked": [
+        {
+          "detail": "same-day CONSUMED flow",
+          "rule": "mt4.signal-backed",
+          "status": "pass"
+        },
+        {
+          "detail": "stale_symbols none, M1/H1 fresh",
+          "rule": "mt4.stale-bars",
+          "status": "pass"
+        },
+        {
+          "detail": "no rolling-20 WR in snapshot; no BUY proposed",
+          "rule": "mt4.wr-floor",
+          "status": "warn"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "SPX500"
+    }
+  ],
+  "errors": [
+    "signal-api /api/v1/logs direct fetch failed from this shell (invalid API key); used monitor-log pod summaries, no conflict asserted",
+    "snapshot (15:15Z flat book) vs 10:00 monitor (15:0xZ 1 OPEN BTC SHORT) reconciled as intra-day close; snapshot wins",
+    "no rolling-20 WR figures for any symbol in snapshot; caution toward HOLD, not a block"
+  ],
+  "generated_at": "2026-11-20T15:20:00Z",
+  "market_context": "Soft-risk tape: BTCUSD 60,853.70 (-1.6%) weakest, XAUUSD 3,558.94 (-0.6%) and WTI 81.62 (-0.7%) mildly red, SPX500 7,157.95 (+0.3%), USDINDEX 103.72 flat (all 15:13Z).",
+  "memory_path": "/home/herbert/signal-algo-trade/memory/ai-team/decisions/2026-11-20.md",
+  "model": "opencode-go/muse-spark-1.3-contributor",
+  "overall": "HOLD",
+  "rules_checked": [
+    {
+      "detail": "advisory only, no execution attempted",
+      "rule": "mt4.never-manual",
+      "status": "pass"
+    },
+    {
+      "detail": "breaker n/a, mt4 status ok",
+      "rule": "mt4.breaker",
+      "status": "pass"
+    },
+    {
+      "detail": "flat book, MT4 openCount 0",
+      "rule": "mt4.no-open-price",
+      "status": "pass"
+    }
+  ],
+  "summary": "Flat book, zero-latency acks on everything ackable, no starvation, no breaker \u2014 HOLD all five; DX stays HOLD on its H1 ack gap plus today's invalid-stops broker reject.",
+  "system": "mt4",
+  "adjudication": {
+    "verdict": "uncontested",
+    "model": "opencode-go/muse-spark-1.3-contributor",
+    "generated_at": "2026-11-20T15:17:55Z",
+    "notes": [
+      "no tradable calls \u2014 nothing to challenge"
+    ],
+    "cross_system": [],
+    "flips": []
+  }
+}

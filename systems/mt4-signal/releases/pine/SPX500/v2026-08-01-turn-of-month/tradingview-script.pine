@@ -1,0 +1,120 @@
+// SPX500 Turn-of-the-Month Effect — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — enters near month-end, exits 3 trading days later
+// Commission: cash_per_contract, $2.05 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (turn-of-the-month-in-equity-indexes.py)
+//   Reference: Social-Science Research Network #917884
+//   Reported Sharpe 0.305, daily, SPY. ~4-day hold per month straddling month-end.
+//
+// ⚠ RESEARCH — this file lives in releases/pine/, not signal-api/strategy/, because
+//   SPX500 is already taken by payday anomaly. To activate: copy to signal-api/strategy/
+//   as the only SPX500 file, or rename to shadow the current active script.
+//
+// Turn-of-the-Month Effect — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: US equities drift up in the ~4-day window straddling the end of
+// one month and the start of the next. Effect attributed to month-end portfolio
+// rebalancing by institutional investors, pension fund contributions, and window
+// dressing. Long-only, ~12 trades/year.
+//
+// SIGNAL RULES
+//   Entry    = on the last few calendar days of the month (approx day ≥ 27)
+//   Exit     = 3 trading bars after entry (laps into the new month)
+//   Hold     = ~3–4 trading days (varies: 27th→first few days of next month)
+//   Filter   = session filter (US equity hours)
+//
+// APPROXIMATION NOTE: The paper uses a calendar-aware system (QuantConnect's
+//   Schedule.On MonthEnd). Pine has no such calendar. This port approximates
+//   the window by entering when the calendar day is ≥ 27 and exiting 3 bars
+//   later. In a 31-day month, 27th→≈1st = ~3–4 days. In Feb, 27th→≈2nd.
+//   The exact entry/exit dates will differ from the paper but the window
+//   straddles month-end.
+//
+// Current default config (canonical, no optimization applied)
+//   Entry=day ≥ 27 | Exit=+3 bars | Long only | US equity session
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Turn-of-Month — SPX500', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Timing'
+i_entry_day    = input.int(27,   'Entry Day (≥)',   minval=20, maxval=30, group=GRP1,
+                 tooltip='Enter when calendar day ≥ this. 27 = last ~3–5 days of most months. Lower = longer window.')
+i_hold_bars    = input.int(3,    'Hold Bars',       minval=1,  maxval=10, group=GRP1,
+                 tooltip='Exit this many trading bars after entry. 3 ≈ laps into the first few days of the new month.')
+i_trade_long   = input.bool(true, 'Trade Longs',    group=GRP1)
+
+var string GRP2 = 'Session'
+i_session = input.session('0930-1600:12345', 'Trading Session (ET)', group=GRP2,
+            tooltip='US equity hours. Turn-of-month is an equity phenomenon — session filter is load-bearing here.')
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STRATEGY STATE
+// ══════════════════════════════════════════════════════════════════════════════
+var int   hold_remaining = 0
+var int   last_trade_month = 0
+var int   last_trade_bar = 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TURN-OF-MONTH LOGIC
+// ══════════════════════════════════════════════════════════════════════════════
+cur_day     = dayofmonth(time)
+cur_month   = month(time)
+is_turn_day = cur_day >= i_entry_day
+in_session  = not na(time(timeframe.period, i_session))
+
+// Entry: at the tail end of each month, once per month
+if barstate.isconfirmed and is_turn_day and in_session and i_trade_long
+    if cur_month != last_trade_month and strategy.position_size == 0
+        strategy.entry('Long', strategy.long,
+                       comment='▲ TOM')
+        label.new(bar_index, low,
+                  '▲ TOM\n' + str.tostring(cur_day),
+                  color=col_long, textcolor=color.white,
+                  style=label.style_label_up, size=size.small)
+        hold_remaining   := i_hold_bars
+        last_trade_month := cur_month
+        last_trade_bar   := bar_index
+        if i_debug
+            log.info('[{0}] ENTRY LONG ▲ TOM | day={1} hold={2} bars | close={3}',
+                     bar_index, cur_day, i_hold_bars, math.round(close, 2))
+
+// Exit: decrement hold counter, close when expired
+if barstate.isconfirmed and strategy.position_size > 0
+    if hold_remaining <= 0
+        strategy.close('Long', comment='▼ TOM')
+        bars_held = bar_index - last_trade_bar
+        if i_debug
+            entry_pnl = close - strategy.position_avg_price
+            log.info('[{0}] EXIT LONG ▼ TOM | close={1} pnl={2} | held {3} bars',
+                     bar_index, math.round(close, 2), math.round(entry_pnl, 2), bars_held)
+    else
+        hold_remaining := hold_remaining - 1
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log position closes
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

@@ -1,0 +1,50 @@
+//@version=6
+strategy('EMA Pullback Debug v3', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+ema = ta.ema(close, 50)
+atr = ta.atr(14)
+
+var bool in_bull_mode = false
+var bool in_bear_mode = false
+var int bars_above_ema = 0
+var int bars_below_ema = 0
+
+if close > ema
+    bars_above_ema += 1
+    bars_below_ema := 0
+else
+    bars_above_ema := 0
+    bars_below_ema += 1
+
+if bars_above_ema >= 5
+    in_bull_mode := true
+    in_bear_mode := false
+if bars_below_ema >= 5
+    in_bear_mode := true
+    in_bull_mode := false
+
+var int bull_pullback = 0
+var bool had_bull_pullback = false
+
+if in_bull_mode
+    if close < ema
+        bull_pullback += 1
+        had_bull_pullback := true
+    else
+        bull_pullback := 0
+        had_bull_pullback := false
+
+long_signal = in_bull_mode and close > ema and had_bull_pullback[1] and bull_pullback[1] >= 3
+
+log.info('bar=' + str.tostring(bar_index) + ' close=' + str.tostring(close) + ' ema=' + str.tostring(ema) + ' bull=' + str.tostring(in_bull_mode) + ' pb=' + str.tostring(bull_pullback) + ' had_pb=' + str.tostring(had_bull_pullback) + ' had_pb[1]=' + str.tostring(had_bull_pullback[1]) + ' pb[1]=' + str.tostring(bull_pullback[1]) + ' sig=' + str.tostring(long_signal))
+
+if long_signal
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=close - 2.0 * atr, limit=close + (2.0 * atr) * 2.0)
+    log.info('LONG ENTRY')

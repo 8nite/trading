@@ -1,0 +1,92 @@
+{
+  "description": "Golden legacy blend fixture \u2014 CALIBRATION_MODE=off must reproduce this bit-for-bit",
+  "weights": {
+    "news": 0.2,
+    "tech": 0.3,
+    "fund": 0.5
+  },
+  "candidates": [
+    {
+      "ticker": "AAA",
+      "fund": 0.8,
+      "tech": 0.7,
+      "news": 0.5,
+      "final_score": 0.71,
+      "decision": "STRONG_BUY",
+      "side": "buy"
+    },
+    {
+      "ticker": "BBB",
+      "fund": 0.6,
+      "tech": 0.9,
+      "news": 0.3,
+      "final_score": 0.63,
+      "decision": "BUY",
+      "side": "buy"
+    },
+    {
+      "ticker": "CCC",
+      "fund": 0.4,
+      "tech": 0.5,
+      "news": 0.8,
+      "final_score": 0.51,
+      "decision": "BUY",
+      "side": "buy"
+    },
+    {
+      "ticker": "DDD",
+      "fund": 0.2,
+      "tech": 0.3,
+      "news": 0.6,
+      "final_score": 0.31,
+      "decision": "HOLD",
+      "side": "buy"
+    },
+    {
+      "ticker": "EEE",
+      "fund": -0.3,
+      "tech": -0.5,
+      "news": -0.2,
+      "final_score": -0.34,
+      "decision": "HOLD",
+      "side": "sell"
+    },
+    {
+      "ticker": "FFF",
+      "fund": 0.55,
+      "tech": 0.65,
+      "news": 0.45,
+      "final_score": 0.56,
+      "decision": "BUY",
+      "side": "buy"
+    },
+    {
+      "ticker": "GGG",
+      "fund": 0.75,
+      "tech": 0.4,
+      "news": 0.7,
+      "final_score": 0.635,
+      "decision": "BUY",
+      "side": "buy"
+    },
+    {
+      "ticker": "HHH",
+      "fund": -0.1,
+      "tech": 0.2,
+      "news": -0.4,
+      "final_score": -0.07,
+      "decision": "HOLD",
+      "side": "sell"
+    }
+  ],
+  "ordering": [
+    "AAA",
+    "GGG",
+    "BBB",
+    "FFF",
+    "CCC",
+    "DDD",
+    "HHH",
+    "EEE"
+  ]
+}

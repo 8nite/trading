@@ -1,0 +1,56 @@
+You are running a daily system health check for the signal-algo-trade workspace at /home/herbert/signal-algo-trade.
+
+## Mandatory Checks (run every one, in order)
+
+### 1. signal-api k8s health
+Run: kubectl get pods -n algotrade
+Run: kubectl logs -n algotrade -l app=signal-api --tail=30 2>/dev/null
+Expected: 1/1 Running, 0 restarts. Liveness/readiness probes passing.
+Flag: CrashLoopBackOff, OOMKilled, exit code 2, any restart count > 0 since last check.
+
+### 2. signals.jsonl size guard
+Run: kubectl run -n algotrade pvc-size-check --image=busybox --rm --restart=Never --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"signal-api-data"}}],"containers":[{"name":"c","image":"busybox","command":["sh","-c","wc -l /data/signals.jsonl && du -sh /data/signals.jsonl"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}]}}' -- 2>/dev/null
+Expected: < 10,000 lines and < 10MB. The store now caps bars at 1000/series.
+Flag: > 50,000 lines or > 20MB → the barRetentionBars cap may not be working. Do not compact with raw `tail -5000`; preserve at least 1,000 bars per feed/symbol/timeframe plus active signals, acknowledgements, positions, and recent logs.
+
+### 3. Bar ingestion (XAUUSD live)
+ADMIN_KEY=$(kubectl get secret -n algotrade signal-api-secret -o jsonpath='{.data.ADMIN_API_KEY}' | base64 -d)
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" https://signal-api.nexvision.cc/healthz | jq '{store, strategies}'
+Expected: strategies.symbols contains "XAUUSD", store.total_bars > 0.
+Flag: total_bars = 0 after 30+ minutes uptime → MT4 collector EA is not sending bars.
+
+### 4. MT4 executor stale symbol noise
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/logs?source=SignalExecutor&limit=200" | jq -r '.logs[].message' | grep -c "non-live symbol" || echo 0
+Expected: stale symbol warnings should be noise only (server guard ignores them). Count > 0 is OK.
+Flag: If count is ZERO but executor logs show no XAUUSD polls → executor EA may be offline.
+
+### 5. Recent XAUUSD signal/trade activity
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/signals/history?limit=10" | jq -r '.signals[] | [.symbol, .direction, .status, .published_at] | @tsv' 2>/dev/null | head -10
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/positions" | jq '{open_count, positions: [.positions[]? | {ticket, symbol, direction, status}]}' 2>/dev/null
+Expected: no open positions if market is closed (weekend/off-hours), or position matches last active signal.
+Flag: position open > 24h with no ack signal → possible orphaned trade.
+
+### 6. Optimization cron status
+Run: tail -20 /home/herbert/signal-algo-trade/optimization-cron.log
+Run: jq -r '{phase, current_instrument, loop_iteration, last_run_id, next_action}' /home/herbert/signal-algo-trade/optimization-state.json
+Expected: phase="all_done" or progressing normally. loop_iteration <= 4.
+Flag: loop_iteration > 4 → cron limit exceeded but state was manually reset (investigate why).
+Flag: phase stuck on same instrument/cycle for 3+ consecutive days → Claude may be failing silently.
+
+### 7. Codex debug cron self-check
+Run: ls -lt /home/herbert/signal-algo-trade/logs/codex-system-debug/ | head -5
+Expected: most recent run directory is within the last 3 business days.
+Flag: last run more than 5 days ago → cron may have stopped (check crontab, lock file, codex binary).
+
+## Fixes
+Apply fixes for any flagged issues found above.
+- For CrashLoopBackOff: check `kubectl describe pod` for OOMKilled or config errors; if signals.jsonl is > 50MB, back it up and use only structured compaction that preserves bar warmup state. Raw tail compaction is forbidden.
+- For stale executor: document in findings; note that recompile requires MT4 terminal access (cannot be done from this machine).
+- For stuck optimization: update next_action in optimization-state.json to unblock the loop.
+
+## Output
+Write a concise summary to /home/herbert/signal-algo-trade/logs/codex-system-debug/LATEST-SUMMARY.md with:
+- Date/time
+- Check results (PASS/WARN/FAIL per check)
+- Fixes applied (if any)
+- Action items requiring manual intervention

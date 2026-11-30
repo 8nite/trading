@@ -1,0 +1,179 @@
+# Prometheus scrape config + trading alert rules (no operator: rule_files).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 30s
+      evaluation_interval: 30s
+    rule_files:
+    - /etc/prometheus/rules/*.yml
+    alerting:
+      alertmanagers:
+      - static_configs:
+        - targets: ["alertmanager.monitoring.svc.cluster.local:9093"]
+    scrape_configs:
+    - job_name: prometheus
+      static_configs:
+      - targets: ["127.0.0.1:9090"]
+    - job_name: kube-state-metrics
+      static_configs:
+      - targets: ["kube-state-metrics.monitoring.svc.cluster.local:8080"]
+    - job_name: node-exporter
+      static_configs:
+      - targets: ["node-exporter.monitoring.svc.cluster.local:9100"]
+    - job_name: engine-exporter
+      static_configs:
+      - targets: ["engine-exporter.monitoring.svc.cluster.local:8080"]
+    # Per-container memory/CPU history (OOM post-mortem): kubelet cadvisor via
+    # apiserver proxy. Gives container_memory_working_set_bytes etc. for dead
+    # pods (series retained 7d in TSDB after the pod is gone).
+    - job_name: kubelet-cadvisor
+      honor_labels: true
+      scheme: https
+      kubernetes_sd_configs:
+      - role: node
+      relabel_configs:
+      - action: labelmap
+        regex: __meta_kubernetes_node_label_(.+)
+      - target_label: __address__
+        replacement: kubernetes.default.svc:443
+      - source_labels: [__meta_kubernetes_node_name]
+        regex: (.+)
+        replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+        target_label: __metrics_path__
+      authorization:
+        credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tls_config:
+        ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: monitoring
+data:
+  trading.yml: |
+    groups:
+    - name: trading-restarts
+      interval: 30s
+      rules:
+      # Restarts of LONG-RUNNING workloads in ns trading fire within minutes,
+      # with reason attached. Job/CronJob pods are excluded TWO ways because
+      # a retry-then-success (restartPolicy OnFailure, e.g. transient DNS in
+      # polymarket-forensics 2026-10-17, watchdog 2026-10-21) is normal Job
+      # behavior, not an incident:
+      #  1) pod!~ regex on the left side — survives pod GC (matched on retained
+      #     samples; the 2026-10-21 false Telegram fired ~10m AFTER the watchdog
+      #     Job was GC'd, when `unless` below had no right-side series left);
+      #  2) `unless` on kube_pod_info{created_by_kind="Job"} — covers future
+      #     Job prefixes not yet in the regex, while the pod still exists.
+      # A genuinely broken job still surfaces via TradingPodCrashLooping +
+      # failedJobsHistoryLimit.
+      - alert: TradingPodRestart
+        expr: increase(kube_pod_container_status_restarts_total{namespace="trading", pod!~"polymarket-(fetch|forensics|watchdog|shadow-recon)-.*|dashboard-alerts-.*"}[15m]) > 0 unless on(pod) kube_pod_info{namespace="trading", created_by_kind="Job"}
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod {{ $labels.pod }} restarted in ns trading"
+          description: >-
+            Container {{ $labels.container }} in pod {{ $labels.pod }} restarted
+            {{ $value }} time(s) in the last 15m.
+            Last terminated reason: {{ with query (printf "kube_pod_container_status_last_terminated_reason{namespace='trading',pod='%s'}" $labels.pod) }}{{ range . }}{{ .Labels.reason }} {{ end }}{{ else }}unknown (pod already GC'd){{ end }}
+            Check Alertmanager message for probe status + runbook.
+      - alert: TradingPodCrashLooping
+        expr: max by (pod, container) (kube_pod_container_status_waiting_reason{namespace="trading", reason="CrashLoopBackOff"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod {{ $labels.pod }} CrashLoopBackOff (ns trading)"
+          description: "Container {{ $labels.container }} is crash-looping. Check last terminated reason + events."
+      # OOM vs SIGKILL discriminator: OOMKilled>0 means OOM; restart without it means SIGKILL/eviction.
+      - alert: TradingPodOOMKilled
+        expr: max by (pod, container) (kube_pod_container_status_last_terminated_reason{namespace="trading", reason="OOMKilled"}) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod {{ $labels.pod }} OOMKilled (ns trading)"
+          description: >-
+            Container {{ $labels.container }} was OOM-killed. Memory limit is
+            likely too low — compare with engine usage before bumping.
+            If TradingPodRestart fires WITHOUT this alert, suspect SIGKILL /
+            kubelet eviction / node pressure instead.
+    - name: trading-probe
+      interval: 30s
+      rules:
+      # Liveness/readiness on /api/engine/health failing (leading hypothesis for Oct-15).
+      - alert: PolymarketProbeFailing
+        expr: kube_pod_container_status_ready{namespace="trading", pod=~"polymarket-[a-z0-9]+-[a-z0-9]+"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "polymarket pod {{ $labels.pod }} not ready (probe failing?)"
+          description: >-
+            Pod has been unready 2m+. Liveness probe is
+            GET /api/engine/health:5002 (period 30s, timeout 10s, fail 3x).
+            If engine_up==0 too, the engine HTTP server is down, not just slow.
+      - alert: EngineDown
+        expr: engine_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "polymarket /api/engine/health unreachable via engine-exporter"
+          description: "engine-exporter cannot reach the engine HTTP endpoint. Engine process may be deadlocked or the pod network path broken."
+    - name: engine-latency
+      interval: 30s
+      rules:
+      # Gate-1 bars: warn median >2s / p95 >5s (baseline ~1.3s / ~3.8s on Oct-16).
+      - alert: EngineLatencyMedianHigh
+        expr: engine_latency_median_ms > 2000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Engine median latency above 2000ms (value {{ $value }}ms)"
+          description: "Median tick latency above Gate-1 warn bar for 5m. Watch for p95 breach / probe timeouts (10s)."
+      - alert: EngineLatencyP95High
+        expr: engine_latency_p95_ms > 5000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Engine p95 latency above 5000ms (value {{ $value }}ms)"
+          description: "p95 tick latency above Gate-1 warn bar for 5m. Risk: liveness timeout (10s) under further degradation."
+    - name: node-pressure
+      interval: 30s
+      rules:
+      # Single node: pressure can kill pods (kubelet eviction / SIGKILL).
+      - alert: KubeNodePressure
+        expr: kube_node_status_condition{condition=~"DiskPressure|MemoryPressure|PIDPressure", status="true"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node {{ $labels.node }} {{ $labels.condition }}=true"
+          description: "Node pressure can trigger pod eviction/SIGKILL. Check disk + memory headroom immediately."
+      - alert: NodeMemoryLow
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Node memory usage >90%"
+          description: "Single-node headroom nearly gone; OOM/eviction risk for trading pods."
+      - alert: NodeDiskLow
+        expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Root disk usage >85% on {{ $labels.instance }}"
+          description: "Slow Vultr disk + full FS stalls TSDB and risks eviction. Free space / expand retention-size guard."

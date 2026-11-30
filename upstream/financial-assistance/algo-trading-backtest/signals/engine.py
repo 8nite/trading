@@ -1,0 +1,741 @@
+"""
+Signal Aggregation Engine
+
+Combines news, technical, and fundamental scores into a final
+decision and writes a signal document to MongoDB.
+
+The Change Stream listener watches the signals collection and
+triggers order execution when status = "ready".
+"""
+
+import os
+import time
+import uuid
+import json
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from dotenv import load_dotenv
+from db.mongo import get_collection
+from db.log_setup import get_logger
+from signals.news import get_news_score
+from signals.technical import calc_technical_score
+from execution.risk import get_trading_client, log_portfolio_snapshot
+
+load_dotenv()
+
+log = get_logger(__name__)
+
+WEIGHT_NEWS = float(os.getenv("WEIGHT_NEWS", "0.20"))
+WEIGHT_TECH = float(os.getenv("WEIGHT_TECHNICAL", "0.30"))
+WEIGHT_FUND = float(os.getenv("WEIGHT_FUNDAMENTAL", "0.50"))
+
+# ─── Phase-2 profitability flags (2026-08-16; all default OFF = live behavior
+# unchanged until validated by A/B backtest. See memory/backtest-lab-repair) ───
+# No new buys when SPY < 40-week SMA (dual-momentum absolute filter).
+REGIME_TREND_GATE = os.getenv("REGIME_TREND_GATE", "0").lower() in ("1", "true", "yes")
+# Skip buy signals whose edge over the buy bar is < margin (noise filter).
+RANK_CONCENTRATION = os.getenv("RANK_CONCENTRATION", "0").lower() in ("1", "true", "yes")
+RANK_MIN_MARGIN = float(os.getenv("RANK_MIN_MARGIN", "0.10"))
+# No new entries within N days of earnings (binary-event risk).
+EARNINGS_BLACKOUT = os.getenv("EARNINGS_BLACKOUT", "0").lower() in ("1", "true", "yes")
+EARNINGS_BLACKOUT_DAYS = int(os.getenv("EARNINGS_BLACKOUT_DAYS", "3"))
+
+# Thesis-tracker sell overlay (AI Berkshire port, 2026-06-27).
+# When the thesis-review cron writes a SELL/TRIM signal for a ticker, the
+# engine reads it and blocks new BUYs for that ticker until the file is
+# updated. The signals file lives at:
+#   memory/market-signals/thesis_review_signals.json
+THESIS_SELL_OVERLAY_PATH = (
+    Path(__file__).resolve().parent.parent.parent
+    / "memory"
+    / "market-signals"
+    / "thesis_review_signals.json"
+)
+
+
+def _load_thesis_sell_overlay() -> dict:
+    """Load thesis-review sell overlay (in-memory cache, 5m TTL).
+
+    Returns {ticker: {action, health, ...}} for any ticker with an active
+    thesis signal (health ≤ 4). Empty dict if file missing or stale.
+    """
+    import time as _time
+    now = _time.time()
+    cache = _load_thesis_sell_overlay._cache
+    if (now - cache.get("ts", 0)) < 300 and cache.get("data") is not None:
+        return cache["data"]
+    data = {}
+    try:
+        if THESIS_SELL_OVERLAY_PATH.exists():
+            payload = json.loads(THESIS_SELL_OVERLAY_PATH.read_text())
+            data = payload.get("signals", {}) or {}
+    except Exception as e:
+        log.debug(f"thesis sell overlay read failed (non-fatal): {e}")
+    cache["ts"] = now
+    cache["data"] = data
+    return data
+
+
+_load_thesis_sell_overlay._cache = {"ts": 0, "data": None}  # type: ignore[attr-defined]
+
+
+def get_decision(final_score: float, risk_on: bool = False) -> str:
+    # Thresholds raised for quarterly holding strategy (2026-05-26):
+    # Higher bar means fewer, higher-conviction entries.
+    # Regime adjustment (2026-08-13): in risk-on regimes (RISK_ON cross-asset
+    # regime, or EXPANSION macro), the buy bar drops 0.35→0.25 so the fund
+    # deploys into rallies instead of watching them with stale limits.
+    strong_buy_bar = 0.60 if risk_on else 0.70
+    buy_bar = 0.25 if risk_on else 0.35
+    if final_score >= strong_buy_bar:
+        return "STRONG_BUY"
+    if final_score >= buy_bar:
+        return "BUY"
+    if final_score <= -0.70:
+        return "STRONG_SELL"
+    if final_score <= -0.35:
+        return "SELL"
+    return "HOLD"
+
+
+def buy_threshold(risk_on: bool = False) -> float:
+    """Current BUY bar (mirrors get_decision)."""
+    return 0.25 if risk_on else 0.35
+
+
+def signal_side(final_score: float) -> str:
+    return "buy" if final_score > 0 else "sell"
+
+
+def spy_trend_gate() -> tuple[bool, str]:
+    """REGIME_TREND_GATE: absolute-momentum filter on the market itself.
+
+    Dual momentum (Antonacci): require the index above its long trend before
+    taking new longs. Uses SPY weekly close vs 40-week SMA (≈200-day MA).
+    Computed from bars — works point-in-time in backtests (market_regime Mongo
+    is frozen there) and live. Returns (allowed, detail).
+
+    Caches per day; failure = permissive (gate open, detail explains).
+    """
+    if not REGIME_TREND_GATE:
+        return True, "gate_off"
+    # Cache keyed on datetime.now() (NOT time.time()): the backtest freezes
+    # datetime.now() per sim day, so the gate re-evaluates every day; a real-
+    # clock key would compute once (day 1) and serve one stale regime for the
+    # entire run. Live behavior is unchanged (both are wall clock there).
+    now = datetime.now(timezone.utc).timestamp()
+    cache = spy_trend_gate._cache
+    if now - cache.get("ts", 0) < 3600 and cache.get("data") is not None:
+        return cache["data"]
+    try:
+        from signals.technical import fetch_bars
+        df = fetch_bars("SPY", days=400)
+        allowed, detail = True, "gate_open"
+        if df is None or df.empty or len(df) < 45:
+            detail = "insufficient_spy_bars (gate permissive)"
+        else:
+            close = df["close"]
+            sma40 = float(close.tail(40).mean())
+            last = float(close.iloc[-1])
+            if last < sma40:
+                allowed, detail = False, f"spy_below_40w_sma ({last:.2f} < {sma40:.2f})"
+            else:
+                detail = f"spy_above_40w_sma ({last:.2f} ≥ {sma40:.2f})"
+    except Exception as e:
+        allowed, detail = True, f"gate_error_permissive ({type(e).__name__})"
+    spy_trend_gate._cache = {"ts": now, "data": (allowed, detail)}
+    return allowed, detail
+
+
+spy_trend_gate._cache = {"ts": 0, "data": None}  # type: ignore[attr-defined]
+
+
+def get_order_type(final_score: float, risk_on: bool = False) -> str:
+    """High conviction = market order, moderate = limit order."""
+    bar = 0.60 if risk_on else 0.70
+    return "market" if abs(final_score) >= bar else "limit"
+
+
+def process_candidate(
+    candidate: dict,
+    run_id: str,
+    market_context: dict | None = None,
+    risk_on: bool = False,
+    held: bool = False,
+    trend_gate: dict | None = None,
+) -> dict | None:
+    """
+    Run full signal pipeline for one candidate.
+    Returns signal doc if actionable, None if HOLD.
+
+    Args:
+        candidate: Candidate dict from MongoDB
+        run_id: Signal pass ID
+        market_context: Pre-fetched macro + cross-asset context (None = debate will fetch)
+        risk_on: Regime adjustment flag — lowers buy bar + market-order bar
+        held: Ticker is already in the book — skip news (quota), only SELLs
+            are actionable; BUY decisions return None.
+        trend_gate: {"trend_allowed": bool, "trend_detail": str} from
+            spy_trend_gate() — buys blocked when the market trend filter is shut.
+    """
+    ticker = candidate["ticker"]
+    t0 = time.monotonic()
+    log.info(f"[{run_id}] Processing {ticker} (fund_score={candidate.get('fundamental_score', 0):.3f})")
+
+    # 1. Fundamental score (already computed by Stock Analyst ETL)
+    fund_score = candidate.get("fundamental_score", 0.0)
+
+    # 2. Technical score — skip news API if tech+fund combined is strongly negative
+    tech_result = calc_technical_score(ticker)
+    if tech_result.get("error") == "low_liquidity":
+        log.info(f"[{run_id}] {ticker} skipped — low liquidity (avg_vol={tech_result.get('avg_volume',0):,.0f})")
+        return None
+    if tech_result.get("error"):
+        log.warning(f"[{run_id}] {ticker} technical error: {tech_result.get('error')}")
+        return None
+
+    tech_score = tech_result.get("score", 0.0)
+
+    # 3. Pre-score filter — skip news API if signal too weak (saves AV quota).
+    # Held tickers always skip news: they're only re-evaluated for SELLs, and
+    # burning quota on names already in the book would starve new entries.
+    pre_score = (tech_score * WEIGHT_TECH) + (fund_score * WEIGHT_FUND)
+    if held or pre_score < -0.20:
+        if held:
+            log.info(f"[{run_id}] {ticker} held — news skipped (quota), sell-only re-evaluation")
+        else:
+            log.info(
+                f"[{run_id}] {ticker} news skipped — pre_score={pre_score:.3f} too low "
+                f"(tech={tech_score:.3f} fund={fund_score:.3f})"
+            )
+        news_score = 0.0
+        news_result = {"score": 0.0, "article_count": 0, "skipped": True, "source": "skipped"}
+    else:
+        news_result = get_news_score(ticker)
+        news_score = news_result.get("score", 0.0)
+        if news_result.get("quota_exceeded"):
+            log.warning(f"[{run_id}] {ticker} news quota exceeded, using score=0.0")
+
+    # 4. Aggregate
+    final_score = round(
+        (news_score * WEIGHT_NEWS) +
+        (tech_score * WEIGHT_TECH) +
+        (fund_score * WEIGHT_FUND),
+        4,
+    )
+    base_final = final_score
+
+    # 4b. Social overlay (SVC from trading-dashboard, SOCIAL_OVERLAY=1).
+    # Post-aggregation, additive — the 0.50/0.20/0.30 formula is untouched.
+    # crowd flag blocks BUYs (fade risk); spike ±0.05 nudge. Every evaluation
+    # is traced (JSONL + Mongo decision_traces) for input→outcome fine-tuning.
+    social_row = None
+    social_block = None
+    try:
+        from signals.social import evaluate as social_evaluate
+        from signals.social import ENABLED as SOCIAL_ENABLED
+        from signals.social import BOOST as SOCIAL_BOOST
+        if SOCIAL_ENABLED:
+            adj, social_row, social_block = social_evaluate(ticker, base_final)
+            if social_block:
+                log.warning(f"[{run_id}] {ticker} BLOCKED by social overlay: {social_block}")
+                try:
+                    from signals.social import trace_line
+                    trace_line(
+                        "fm-social", ticker, "blocked", social_block,
+                        {"fund": fund_score, "news": news_score, "tech": tech_score,
+                         "final_base": base_final, "social": social_row},
+                        {"SOCIAL_OVERLAY": 1, "SOCIAL_BOOST": SOCIAL_BOOST},
+                    )
+                except Exception:
+                    pass
+                return None
+            if adj != base_final:
+                log.info(f"[{run_id}] {ticker} social overlay: {base_final:+.4f} → {adj:+.4f} (svc={social_row.get('svc')})")
+                final_score = adj
+    except Exception as e:
+        log.debug(f"[{run_id}] {ticker} social overlay error (non-fatal): {e}")
+
+    decision = get_decision(final_score, risk_on=risk_on)
+    elapsed = time.monotonic() - t0
+
+    log.info(
+        f"[{run_id}] {ticker}: "
+        f"news={news_score:+.3f}(w={WEIGHT_NEWS}) "
+        f"tech={tech_score:+.3f}(w={WEIGHT_TECH}) "
+        f"fund={fund_score:+.3f}(w={WEIGHT_FUND}) "
+        f"→ final={final_score:+.4f} [{decision}] "
+        f"regime={tech_result.get('regime','?')} "
+        f"({elapsed:.1f}s)"
+    )
+
+    if decision == "HOLD":
+        try:
+            from signals.social import trace_line
+            trace_line(
+                "fm-social", ticker, "hold", "below-threshold",
+                {"fund": fund_score, "news": news_score, "tech": tech_score,
+                 "final_base": base_final, "final": final_score, "social": social_row},
+                {"WEIGHT_NEWS": WEIGHT_NEWS, "WEIGHT_TECH": WEIGHT_TECH, "WEIGHT_FUND": WEIGHT_FUND},
+            )
+        except Exception:
+            pass
+        return None
+
+    # Held ticker with a buy-side decision: already in the book, skip silently.
+    if held and final_score > 0:
+        log.info(f"[{run_id}] {ticker} held — {decision} skipped (no re-buys)")
+        return None
+
+    # REGIME_TREND_GATE: market below its long trend → no NEW longs (sells pass).
+    if REGIME_TREND_GATE and signal_side(final_score) == "buy":
+        tg = trend_gate or {}
+        if not tg.get("trend_allowed", True):
+            log.info(f"[{run_id}] {ticker} {decision} skipped — trend gate closed ({tg.get('trend_detail')})")
+            return None
+
+    # RANK_CONCENTRATION: only act on signals with a clear edge over the buy
+    # bar — marginal 0.01-over-threshold fills are noise (top-decile momentum
+    # effect concentrates in the strongest names).
+    if (
+        RANK_CONCENTRATION
+        and signal_side(final_score) == "buy"
+        and (final_score - buy_threshold(risk_on)) < RANK_MIN_MARGIN
+    ):
+        log.info(
+            f"[{run_id}] {ticker} {decision} below margin — "
+            f"final={final_score:+.4f} vs bar+{RANK_MIN_MARGIN}={buy_threshold(risk_on) + RANK_MIN_MARGIN:.4f} — skipped"
+        )
+        return None
+
+    # EARNINGS_BLACKOUT: no new entries right before a binary event. The
+    # catalysts module caches earnings dates 24h (1 yfinance call).
+    if EARNINGS_BLACKOUT and signal_side(final_score) == "buy":
+        try:
+            from signals.catalysts import get_upcoming_earnings
+            ern = get_upcoming_earnings(ticker)
+            days = getattr(ern, "days_until", None)
+            if days is not None and 0 <= days <= EARNINGS_BLACKOUT_DAYS:
+                log.warning(
+                    f"[{run_id}] {ticker} BUY skipped — earnings in {days}d "
+                    f"(blackout ≤{EARNINGS_BLACKOUT_DAYS}d)"
+                )
+                return None
+        except Exception as e:
+            log.debug(f"[{run_id}] {ticker} earnings blackout check failed (non-fatal): {e}")
+
+    # Dedup: skip if a signal already exists for this ticker today
+    col = get_collection("signals")
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    if col.find_one({"ticker": ticker, "createdAt": {"$gte": today_start}}):
+        log.info(f"[{run_id}] {ticker} signal already written today — skipping duplicate")
+        return None
+
+    signal = {
+        "ticker": ticker,
+        "run_id": run_id,
+        "sector": candidate.get("sector"),
+        "decision": decision,
+        "side": "buy" if final_score > 0 else "sell",
+        "order_type": get_order_type(final_score, risk_on=risk_on),
+        "final_score": final_score,
+        "final_score_base": base_final,  # pre-social-overlay score (attribution)
+        "social": social_row,  # SVC vector at decision time (None = overlay off/unknown)
+        "scores": {
+            "news": news_score,
+            "technical": tech_score,
+            "fundamental": fund_score,
+        },
+        "technical_detail": tech_result.get("components"),
+        "technical_indicators": tech_result.get("indicators"),
+        "regime": tech_result.get("regime"),
+        "latest_close": tech_result.get("latest_close"),
+        "atr": tech_result.get("atr"),
+        "avg_volume": tech_result.get("avg_volume"),
+        "news_detail": {
+            "article_count": news_result.get("article_count"),
+            "event_types": news_result.get("event_types"),
+            "source": news_result.get("source"),
+        },
+        "status": "ready",  # Change Stream watches for this
+        "execution_path": "direct",  # Mark as direct execution to prevent listener double-execution
+        "createdAt": datetime.now(timezone.utc),
+    }
+
+    # Metrics: track signal generation
+    try:
+        from observability.metrics import metric_inc
+        metric_inc("signals_generated", labels={"decision": decision})
+    except Exception:
+        pass  # never break trading on metrics failure
+
+    result = col.insert_one(signal)
+    # Keep ObjectId for DB queries; expose string version for serialization
+    signal["_id"] = result.inserted_id
+    signal["id"] = str(result.inserted_id)
+    log.info(f"[{run_id}] Signal written for {ticker} → {decision} (id={result.inserted_id})")
+
+    # Decision trace — the full input vector behind this signal (fine-tuning hook)
+    try:
+        from signals.social import trace_line
+        trace_line(
+            "fm-social", ticker, decision.lower().replace("_", "-"), "signal-written",
+            {"fund": fund_score, "news": news_score, "tech": tech_score,
+             "final_base": base_final, "final": final_score, "social": social_row},
+            {"WEIGHT_NEWS": WEIGHT_NEWS, "WEIGHT_TECH": WEIGHT_TECH, "WEIGHT_FUND": WEIGHT_FUND,
+             "risk_on": risk_on},
+            outcome_ref=signal["id"],
+        )
+    except Exception:
+        pass  # never break trading on trace failure
+
+    # Execute order immediately (Change Stream listener is legacy/unused in production)
+    # Mark signal as "executed_direct" so the listener won't double-execute if it's still running
+    if signal["side"] == "buy":
+        # Run multi-agent debate before execution (adds risk flags and confidence)
+        # Pass pre-fetched market context (macro + cross-asset) so we only fetch once per pass
+        # Catalyst context (earnings + insider) is fetched per-ticker inside the debate call
+        try:
+            from signals.agents.debate import run_debate as _debate
+            debate_result = _debate(ticker, signal, market_context=market_context)
+            signal["debate"] = {
+                "consensus": debate_result.consensus,
+                "dissent_level": debate_result.dissent_level,
+                "votes": debate_result.votes,
+                "confidences": debate_result.confidences,
+                "avg_confidence": debate_result.avg_confidence,
+                "risk_flags": debate_result.risk_flags,
+                "reasonings": debate_result.reasonings,
+            }
+
+            # Downgrade STRONG_BUY if debate strongly disagrees
+            if decision == "STRONG_BUY" and debate_result.dissent_level in ("STRONG_DISAGREEMENT", "SPLIT"):
+                signal["decision"] = "BUY"
+                signal["debate_downgrade"] = True
+                log.warning(f"Debate downgraded STRONG_BUY→BUY for {ticker} (dissent={debate_result.dissent_level})")
+
+        except Exception as e:
+            log.debug(f"Debate failed for {ticker} (non-fatal, continuing): {e}")
+
+        # Thesis-tracker sell overlay: if the thesis-review cron has flagged
+        # this ticker (health ≤ 4 → SELL/TRIM), block the new BUY. Lets the
+        # engine re-evaluate without us taking on a name whose thesis is broken.
+        thesis_overlay = _load_thesis_sell_overlay()
+        if ticker in thesis_overlay:
+            sig = thesis_overlay[ticker]
+            log.warning(
+                f"[{run_id}] {ticker} BLOCKED by thesis-tracker overlay: "
+                f"action={sig.get('action')} health={sig.get('health')} "
+                f"trigger={sig.get('trigger')}"
+            )
+            signal["status"] = "blocked_thesis"
+            signal["thesis_block"] = sig
+            col.update_one(
+                {"_id": signal["_id"]},
+                {"$set": {"status": "blocked_thesis", "thesis_block": sig}},
+            )
+            try:
+                from observability.metrics import metric_inc
+                metric_inc("orders_blocked_thesis", labels={"ticker": ticker})
+            except Exception:
+                pass
+            return signal
+
+        from execution.orders import place_order
+        from observability.metrics import metric_inc, metric_observe
+        t0 = time.time()
+        order_result = place_order(signal)
+        latency_ms = (time.time() - t0) * 1000
+        metric_observe("order_placement_latency_ms", latency_ms)
+        status = order_result.get("status")
+        metric_inc("orders_attempted", labels={"status": status or "unknown"})
+
+        # Update signal with status + debate + context. Done in one update so
+        # downstream queries (review/audit) see all fields atomically.
+        update_fields = {"status": status if status == "submitted" else (status or "ready")}
+        if "debate" in signal:
+            update_fields["debate"] = signal["debate"]
+        if "debate_downgrade" in signal:
+            update_fields["debate_downgrade"] = signal["debate_downgrade"]
+        if market_context:
+            update_fields["market_context"] = {
+                "macro_regime": market_context.get("macro_regime", "UNKNOWN"),
+                "macro_score": market_context.get("macro_score", 0.0),
+                "cross_asset_risk": market_context.get("cross_asset_regime", {}).get("risk_regime", "UNKNOWN"),
+                "cross_asset_dollar": market_context.get("cross_asset_regime", {}).get("dollar_regime", "UNKNOWN"),
+                "cross_asset_curve": market_context.get("cross_asset_regime", {}).get("yield_curve_signal", "UNKNOWN"),
+            }
+        col.update_one(
+            {"_id": signal["_id"]},
+            {"$set": update_fields},
+        )
+        
+        if status == "submitted":
+            log.info(f"[{run_id}] {ticker} order submitted — id={order_result.get('order_id','')}")
+        elif status == "blocked":
+            log.warning(f"[{run_id}] {ticker} order blocked: {order_result.get('reasons')}")
+        else:
+            log.error(f"[{run_id}] {ticker} order failed: {order_result}")
+    else:
+        # SELL/STRONG_SELL: close an existing position (long-only book — sells
+        # never open shorts). Enabled 2026-08-13 — previously every sell signal
+        # was skipped, so losers rode to -12% auto-exit and winners could only
+        # exit via the static bracket TP.
+        try:
+            from execution.orders import place_sell_order
+            sell_result = place_sell_order(signal)
+            status = sell_result.get("status")
+            col.update_one(
+                {"_id": signal["_id"]},
+                {"$set": {"status": status if status in ("submitted", "skipped") else (status or "ready")}},
+            )
+            if status == "submitted":
+                log.info(f"[{run_id}] {ticker} SELL submitted — id={sell_result.get('order_id','')}")
+            elif status == "skipped":
+                log.info(f"[{run_id}] {ticker} SELL skipped: {sell_result.get('reasons')}")
+            else:
+                log.error(f"[{run_id}] {ticker} SELL failed: {sell_result}")
+        except Exception as e:
+            log.error(f"[{run_id}] {ticker} SELL execution error: {e}", exc_info=True)
+            col.update_one({"_id": signal["_id"]}, {"$set": {"status": "error", "error": str(e)}})
+
+    return signal
+
+
+def run_signal_pass(top_n: int = 20):
+    """
+    Pull top N candidates from MongoDB and run signal pipeline.
+    Skips stocks with sudden_death flag.
+    """
+    import os
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    t_start = time.monotonic()
+
+    # TSFA Guard: Idempotency — skip if we completed a run within the last 23 hours.
+    # Allows re-runs after failure but prevents accidental double-trigger.
+    if os.getenv("SKIP_IDEMPOTENCY", "").lower() not in ("1", "true", "yes"):
+        twenty_three_hours_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=23)
+        existing_run = get_collection("run_logs").find_one(
+            {"createdAt": {"$gte": twenty_three_hours_ago}, "status": "completed"},
+            sort=[("createdAt", -1)],
+        )
+        if existing_run:
+            log.info(
+                f"TSFA guard: idempotency — last completed run at "
+                f"{existing_run['createdAt']} (run_id={existing_run.get('run_id')}) — skipping"
+            )
+            return []
+    else:
+        log.info("TSFA guard: idempotency check SKIPPED (SKIP_IDEMPOTENCY=1)")
+
+    log.info(f"=== Signal pass started run_id={run_id} top_n={top_n} ===")
+    log.info(f"Weights: news={WEIGHT_NEWS} tech={WEIGHT_TECH} fund={WEIGHT_FUND}")
+
+    # Fetch market context (macro regime + cross-asset) once per signal pass.
+    # Cached internally by the macro + cross_asset modules (24h for FRED, 60m for yfinance).
+    # Failure is non-fatal — debate will fall back to UNKNOWN / NEUTRAL.
+    market_context = None
+    try:
+        from signals.agents.debate import _get_market_context
+        market_context = _get_market_context()
+        macro = market_context.get("macro_regime", "UNKNOWN")
+        ca_r = market_context.get("cross_asset_regime", {})
+        log.info(
+            f"Market context: macro={macro} cross_asset_risk={ca_r.get('risk_regime','?')} "
+            f"dollar={ca_r.get('dollar_regime','?')} curve={ca_r.get('yield_curve_signal','?')}"
+        )
+    except Exception as e:
+        log.warning(f"Market context fetch failed (non-fatal, debate will use UNKNOWN): {e}")
+
+    # Auto-exit: scan for stop-loss violations before generating new signals
+    try:
+        from execution.orders import auto_exit_stop_violations
+        exits = auto_exit_stop_violations()
+        if exits:
+            log.warning(f"[{run_id}] Auto-exit triggered for {len(exits)} positions: {[e['ticker'] for e in exits]}")
+    except Exception as e:
+        log.warning(f"[{run_id}] Auto-exit scan failed: {e}")
+
+    # Order lifecycle sync: reconcile stale Mongo order docs with Alpaca and
+    # re-price unfilled limit entries before placing today's new orders, so
+    # sizing/risk checks see the true book and yesterday's stale limits don't
+    # linger. Non-fatal — a failure here must never block the signal pass.
+    try:
+        from execution.orders import sync_orders
+        sync_orders()
+    except Exception as e:
+        log.warning(f"[{run_id}] Order sync failed (non-fatal): {e}")
+
+    # Import fills from other trade paths (adaptive-trading skill, ai-team,
+    # manual) into `orders` so the rebuy cooldown + dashboard see the full book.
+    try:
+        from execution.orders import import_alpaca_orders
+        import_alpaca_orders()
+    except Exception as e:
+        log.warning(f"[{run_id}] Order import failed (non-fatal): {e}")
+
+    # FM v2 core sleeve: execute only through the injected replay broker.  The
+    # core module is flag-gated, so disabled controls perform no reads/writes
+    # beyond this no-op import and remain metamorphically identical to legacy
+    # signal/order/equity outputs.
+    try:
+        from execution.core_sleeve import run_core_pass
+        core_result = run_core_pass()
+        if core_result.get("status") != "disabled":
+            log.info(f"[{run_id}] Core sleeve pass: {core_result}")
+    except Exception as e:
+        log.warning(f"[{run_id}] Core sleeve pass failed (non-fatal): {e}")
+
+    # Trailing profit stops: lock in gains on winners before new entries.
+    try:
+        from execution.orders import trail_profit_stops
+        trails = trail_profit_stops()
+        if trails:
+            log.warning(f"[{run_id}] Trailing-stop exits: {[t.get('ticker') for t in trails]}")
+    except Exception as e:
+        log.warning(f"[{run_id}] Trailing stop scan failed (non-fatal): {e}")
+
+    col_candidates = get_collection("candidates")
+    candidates = list(
+        col_candidates.find({"sudden_death": {"$ne": True}})
+        .sort("raw_score", -1)
+        .limit(top_n)
+    )
+
+    if not candidates:
+        log.warning(f"[{run_id}] No candidates found. Run ETL first.")
+        return []
+
+    log.info(f"[{run_id}] Loaded {len(candidates)} candidates from MongoDB")
+
+    # Held tickers stay IN the pool (marked held) so they can still generate
+    # SELL signals — but they skip the news API (quota) and never re-BUY.
+    # Previously held tickers were dropped entirely, which made sell-side
+    # impossible and let deteriorating positions ride to the -12% auto-exit.
+    held_set: set[str] = set()
+    try:
+        positions = get_trading_client().get_all_positions()
+        held_set = {p.symbol for p in positions}
+        if held_set:
+            log.info(f"[{run_id}] Held tickers (re-evaluated for SELL only): {sorted(held_set)}")
+    except Exception as e:
+        log.warning(f"[{run_id}] Failed to fetch held positions: {e}")
+
+    # TSFA Guard: 30-day cooldown after stop-loss sell — no rebuy of recently sold tickers
+    try:
+        col_orders = get_collection("orders")
+        thirty_days_ago = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
+        sold_tickers = list(col_orders.distinct("ticker", {
+            "side": "sell",
+            "createdAt": {"$gte": thirty_days_ago},
+        }))
+        recently_sold = set(sold_tickers)
+        if recently_sold:
+            before = len(candidates)
+            candidates = [c for c in candidates if c["ticker"] not in recently_sold]
+            excluded_count = before - len(candidates)
+            if excluded_count > 0:
+                log.info(
+                    f"[{run_id}] TSFA guard: excluded {excluded_count} recently-sold "
+                    f"tickers (30d cooldown): {sorted(recently_sold)}"
+                )
+    except Exception as e:
+        log.warning(f"[{run_id}] Cooldown filter failed (non-fatal): {e}")
+
+    signals = []
+    stats = {"hold": 0, "low_liquidity": 0, "error": 0, "skipped_news": 0, "dedup": 0}
+    buys_placed = 0
+    max_buys = int(os.getenv("MAX_BUYS_PER_DAY", "2"))
+
+    # Regime adjustment: risk-on markets get a lower buy bar (0.25) and market
+    # orders for strong scores — so the book deploys into rallies.
+    risk_on = False
+    if market_context:
+        ca = market_context.get("cross_asset_regime", {})
+        macro = market_context.get("macro_regime", "UNKNOWN")
+        risk_on = ca.get("risk_regime") == "RISK_ON" or (macro == "EXPANSION" and ca.get("risk_regime") != "RISK_OFF")
+        if risk_on:
+            log.info(f"[{run_id}] Risk-on regime detected (macro={macro}, cross_asset={ca.get('risk_regime')}) — lowered buy bar")
+
+    # REGIME_TREND_GATE: absolute-momentum market filter (SPY vs 40w SMA).
+    # Blocks NEW buys when the index is below its long trend; sells/exits stay
+    # live. Computed from bars — point-in-time safe in backtests.
+    trend_allowed, trend_detail = spy_trend_gate()
+    if REGIME_TREND_GATE:
+        if trend_allowed:
+            log.info(f"[{run_id}] Trend gate OPEN — {trend_detail}")
+        else:
+            log.warning(f"[{run_id}] Trend gate CLOSED — new buys blocked ({trend_detail})")
+    gate_state = {"trend_allowed": trend_allowed, "trend_detail": trend_detail}
+
+    for c in candidates:
+        # TSFA Guard: max N buy orders per day (stops excessive turnover)
+        if buys_placed >= max_buys:
+            log.info(f"[{run_id}] TSFA guard: reached max {max_buys} buys/day — stopping")
+            break
+
+        try:
+            sig = process_candidate(c, run_id, market_context=market_context, risk_on=risk_on,
+                                    held=(c["ticker"] in held_set), trend_gate=gate_state)
+            if sig:
+                signals.append(sig)
+                if sig.get("side") == "buy":
+                    buys_placed += 1
+        except Exception as e:
+            ticker = c.get("ticker", "?")
+            log.error(f"[{run_id}] Unhandled error processing {ticker}: {e}", exc_info=True)
+            stats["error"] += 1
+
+    elapsed = time.monotonic() - t_start
+
+    log.info(
+        f"=== Signal pass complete run_id={run_id} — "
+        f"signals={len(signals)}, elapsed={elapsed:.1f}s ==="
+    )
+
+    # Persist run summary to MongoDB for historical tracking
+    _persist_run_summary(run_id, candidates, signals, elapsed, market_context)
+
+    # Log portfolio snapshot for risk metrics (Sharpe, VaR, correlation tracking)
+    try:
+        log_portfolio_snapshot()
+    except Exception as e:
+        log.debug(f"Risk snapshot logging failed (non-fatal): {e}")
+
+    return signals
+
+
+def _persist_run_summary(run_id: str, candidates: list, signals: list, elapsed: float, market_context: dict | None = None):
+    """Write a run-level summary doc to MongoDB for auditing and improvement.
+
+    Includes the macro regime + cross-asset snapshot at run time so we can
+    post-hoc analyze which market conditions produced which signals.
+    """
+    col = get_collection("run_logs")
+    decisions = {}
+    for sig in signals:
+        d = sig.get("decision", "UNKNOWN")
+        decisions[d] = decisions.get(d, 0) + 1
+
+    doc = {
+        "run_id": run_id,
+        "status": "completed",
+        "candidates_processed": len(candidates),
+        "signals_generated": len(signals),
+        "decisions": decisions,
+        "signal_tickers": [s["ticker"] for s in signals],
+        "elapsed_seconds": round(elapsed, 2),
+        "createdAt": datetime.now(timezone.utc),
+    }
+    # Attach market context for post-hoc analysis (lightweight — just the regimes)
+    if market_context:
+        doc["market_context"] = {
+            "macro_regime": market_context.get("macro_regime", "UNKNOWN"),
+            "macro_score": market_context.get("macro_score", 0.0),
+            "cross_asset_risk": market_context.get("cross_asset_regime", {}).get("risk_regime", "UNKNOWN"),
+            "cross_asset_dollar": market_context.get("cross_asset_regime", {}).get("dollar_regime", "UNKNOWN"),
+            "cross_asset_curve": market_context.get("cross_asset_regime", {}).get("yield_curve_signal", "UNKNOWN"),
+        }
+    col.insert_one(doc)
+    log.debug(f"Run summary persisted: run_id={run_id}")

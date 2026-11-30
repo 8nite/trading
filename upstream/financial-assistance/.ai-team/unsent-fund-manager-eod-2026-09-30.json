@@ -1,0 +1,212 @@
+{
+  "system": "fund-manager",
+  "phase": "eod",
+  "date": "2026-09-30",
+  "generated_at": "2026-09-30T20:38:25Z",
+  "status": "warning",
+  "behavior_status": "degraded",
+  "headline": "EOD clean exit 0, +$402 day; LLM outage 5th day, sleeve engine timed out",
+  "summary": [
+    "EOD ran clean (exit 0): risk snapshot saved, black-swan scan clear, macro brief sent",
+    "Day closed +$402 at $96,032 equity; drawdown 5.4% keeps new-position sizing halved",
+    "No trades placed: 3 buy candidates auto-blocked pending research data",
+    "AI debate engine down 5th straight day (config path issue, $0 spent); backup rules in use",
+    "Position tagging step timed out again (4th time in 6 days); core records unaffected"
+  ],
+  "metrics": {
+    "attribution_unrealized": 505.28,
+    "broker_matches": 5,
+    "daily_pnl": 401.52,
+    "day_over_day": 421.12,
+    "drawdown_pct": 5.43,
+    "equity": 96032.34,
+    "llm_fail_today": 14,
+    "llm_success_today": 0,
+    "orders_submitted_today": 0,
+    "orders_total": 56,
+    "positions_open": 5,
+    "signals_today": 3,
+    "sleeve_engine_exit": 124,
+    "vix": 16.3
+  },
+  "decisions": [
+    "EOD cron exit 0: risk snapshot flushed (equity $96032.34, day P+401.52), black-swan scan clean, macro brief sent to Telegram",
+    "0 orders placed: 3 BUY decisions non-executable via research gate, TSFA guards intact, positions 5-for-5 in sync",
+    "No allowlist fix triggered; 0 risky fixes applied; 3 pending approvals (2 carried, 1 new sleeve-timeout)"
+  ],
+  "memory_path": "/home/herbert/financial-assistance/memory/ai-team/2026-09-30-eod.md",
+  "errors": [
+    "LLM provider total outage in run window: opencode binary not found at /home/herbert/.local/bin/opencode (binary exists at /home/herbert/.opencode/bin/opencode); single provider, no failover target",
+    "Sleeve engine exited 124 (timeout-class, non-fatal); position tags not refreshed today"
+  ],
+  "health_checks": [
+    {
+      "id": "fm.eod-exit",
+      "name": "EOD phase exit",
+      "expected": "phase completes exit 0",
+      "actual": "harness exit=0, EOD section 16:30:01-16:33:53 EDT complete",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.risk-snapshot",
+      "name": "Risk snapshot flushed",
+      "expected": "risk_snapshots row with source=eod",
+      "actual": "row 2026-09-30 20:33:52 UTC: equity=96032.34, daily_pnl=+401.52, source=eod",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.blackswan-scan",
+      "name": "Black-swan scan",
+      "expected": "scan runs with verdict",
+      "actual": "[eod] Running black-swan scan -> No black-swan signatures detected",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.sleeve-attribution",
+      "name": "Sleeve attribution arithmetic",
+      "expected": "sleeve P&L sums to portfolio P&L",
+      "actual": "Momentum 2pos +$1128.11 / Untagged 2pos +$23.97 / Value 1pos -$646.80 = +$505.28 vs reported +$505.29",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.attribution-crosscheck",
+      "name": "Attribution vs snapshot cross-check",
+      "expected": "attribution total ~= snapshot positions_value",
+      "actual": "deployed $26,431 vs snapshot positions_value $26,392.16 (delta $38.84, 0.15%)",
+      "status": "warn",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.sleeve-engine",
+      "name": "Sleeve engine completion",
+      "expected": "sleeve engine completes, tags written",
+      "actual": "Sleeve engine exited 124 (non-fatal); tags stale at 2026-09-29; 4th in 6 sessions",
+      "status": "warn",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.cb-state",
+      "name": "Circuit breaker state",
+      "expected": "CB clear or reported warn/trip",
+      "actual": "drawdown 5.43% >= warn 5%, sizing halved; VIX 16.3; manual_kill no; not near halt 10%",
+      "status": "warn",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.llm-router",
+      "name": "LLM router availability",
+      "expected": "LLM router succeeds within daily cost cap",
+      "actual": "14 failed / 0 success today (empty_response, 3-8ms); $0.00 spend vs $10 cap; rule-based fallback engaged",
+      "status": "fail",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.order-sync",
+      "name": "Order lifecycle sync",
+      "expected": "order lifecycle reconciles, no stranded opens",
+      "actual": "0 reconciled/filled/rejected/errors, 0 broker-only open at 14:00/15:00/16:00; no RECON warnings",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.positions-sync",
+      "name": "Positions sync",
+      "expected": "Mongo positions == Alpaca positions",
+      "actual": "Mongo OPEN=5 same tickers as broker_matches=5; dry-run missing_at_broker=[] broker_only=[]",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.macro-brief",
+      "name": "Macro brief delivery",
+      "expected": "macro brief generated with 24h events",
+      "actual": "brief generated and sent to Telegram (PCE 09-30, NFP 10-02; dd 5.43%, VIX 16.3)",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.metrics-flush",
+      "name": "Metrics flush",
+      "expected": "metrics flushed",
+      "actual": "Flushed to MongoDB; metrics_snapshots row 20:30:46Z present",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.dashboard-precheck",
+      "name": "Dashboard prechecks",
+      "expected": "dashboard detectors green",
+      "actual": "quality trusted (FM reachable, equity positive); health ok (equity 96032.34, 5 pos, 56 orders)",
+      "status": "pass",
+      "severity": "info",
+      "source": "dashboard-detector"
+    }
+  ],
+  "anomalies": [
+    "LLM router 14/14 empty_response today (5th run-window outage); research gate kept all 3 BUYs non-executable, 0 orders",
+    "Sleeve engine exit 124 (timeout-class), 4th in last 6 EOD sessions; tags for 5 positions stale at 2026-09-29",
+    "Attribution-vs-snapshot delta $38.84 (0.15%) vs $1 yesterday \u2014 inter-read price drift 16:30:24 to 16:33:53",
+    "CB drawdown warn ticked up 5.18 pct main to 5.43 pct EOD; sizing halved, genuine warn not false trip",
+    "Dashboard concentration note: Fund Manager INGR largest single-name (~29 pct local math); watch only",
+    "Alpaca SIP denied all symbols, yfinance fallback working; equity-phantom filter fired benignly"
+  ],
+  "fix_attempts": [
+    {
+      "id": "fm.resync-positions",
+      "trigger": "EOD positions-sync verification",
+      "risk_level": "safe",
+      "action": "deterministic reconciler dry-run (main phase 17:07Z) + EOD [SYNC] logs review; --apply NOT run",
+      "status": "skipped",
+      "before_state": "Mongo OPEN=5 (INGR,NFG,NVDA,RMD,UTHR); intraday broker_matches=5; 0 broker-only open",
+      "rollback_cmd": "n/a (read-only dry-run, nothing written)",
+      "verification": "missing_at_broker=[] broker_only=[] closed=[]; 5 == broker 5",
+      "applied_at": "2026-09-30T20:38:25Z",
+      "error": ""
+    }
+  ],
+  "pending_approvals": [
+    {
+      "id": "fm.appr-router-fallback-20260930",
+      "system": "fund-manager",
+      "reason": "5th consecutive run-window LLM outage; research gate auto-blocks all BUY signals and forces rule-based debates",
+      "proposed_action": "Configure second LLM provider (SILICONFLOW_API_KEY / OPENROUTER_API_KEY / DEBATE_LLM_API_KEY) and/or repair opencode binary path (symlink /home/herbert/.opencode/bin/opencode to /home/herbert/.local/bin/opencode or fix PATH)",
+      "impact": "debate + data-quality resilience; zero order/book risk",
+      "risk_level": "risky",
+      "expires_at": "2026-10-01T20:38:25Z"
+    },
+    {
+      "id": "fm.appr-exit1-probe-20260930",
+      "system": "fund-manager",
+      "reason": "Main phase exit=1 via engine.py:986 partial-RuntimeError plus opencode run --variant wrapper flag invalid (4th occurrence); in-system state coherent",
+      "proposed_action": "Human rules on intended semantics: should partial-with-zero-executions exit 0, and should wrapper drop/rename --variant flag",
+      "impact": "phase-exit semantics clarity; no order/book risk",
+      "risk_level": "manual_only",
+      "expires_at": "2026-10-01T20:38:25Z"
+    },
+    {
+      "id": "fm.appr-sleeve-timeout-20260930",
+      "system": "fund-manager",
+      "reason": "Sleeve engine exit 124 in 4 of last 6 EOD runs (09-24/25/28/30); position tags not refreshed today",
+      "proposed_action": "Investigate sleeve-engine timeout cause (universe fetch vs candidate refresh); decide retry/timeout-bump semantics. No automated action proposed.",
+      "impact": "stale sleeve tags only; attribution and snapshots unaffected",
+      "risk_level": "manual_only",
+      "expires_at": "2026-10-01T20:38:25Z"
+    }
+  ]
+}

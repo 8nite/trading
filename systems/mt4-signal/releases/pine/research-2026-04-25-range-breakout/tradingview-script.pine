@@ -1,0 +1,105 @@
+//@version=6
+strategy('Range Consolidation Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Consolidation Detection'
+i_consol_len  = input.int(20, 'Consolidation Lookback (bars)', group=GRP1)
+i_max_range_mult = input.float(1.0, 'Max Range (× ATR)', step=0.1, group=GRP1)
+i_atr_len     = input.int(14, 'ATR Length', group=GRP1)
+
+var string GRP2 = 'Entry Rules'
+i_trade_long  = input.bool(true,  'Trade Longs',  group=GRP2)
+i_trade_short = input.bool(true,  'Trade Shorts', group=GRP2)
+i_session     = input.session('',  'Trading Session (ET)', group=GRP2)
+i_min_break_pct = input.float(0.05, 'Min Breakout Distance (%)', step=0.01, group=GRP2)
+
+var string GRP3 = 'Risk Management'
+i_sl_atr_mult = input.float(1.5, 'Stop Loss (× ATR)', step=0.1, group=GRP3)
+i_tp_rr       = input.float(2.0, 'Take Profit R:R', step=0.1, group=GRP3)
+i_max_sl_pts  = input.float(0.0, 'Max Stop Loss (pts, 0=unlimited)', group=GRP3)
+i_min_tp_pct  = input.float(0.10, 'Min TP Distance (%)', group=GRP3)
+
+var string GRP4 = 'Position Management'
+i_one_trade   = input.bool(true, 'One Trade at a Time', group=GRP4)
+i_min_bars_between = input.int(3, 'Min Bars Between Trades', group=GRP4)
+
+var string GRP5 = 'Debug'
+i_debug       = input.bool(true, 'Enable Debug Logs', group=GRP5)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CONSOLIDATION DETECTION
+// ══════════════════════════════════════════════════════════════════════════════
+atr_val = ta.atr(i_atr_len)
+hh = ta.highest(high, i_consol_len)
+ll = ta.lowest(low, i_consol_len)
+range_size = hh - ll
+max_allowed_range = i_max_range_mult * atr_val
+is_consolidating = range_size <= max_allowed_range and not na(range_size) and not na(max_allowed_range)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  BREAKOUT DETECTION
+// ══════════════════════════════════════════════════════════════════════════════
+long_break  = close > hh[1]
+short_break = close < ll[1]
+
+if i_min_break_pct > 0.0
+    long_break  := long_break and (close - hh[1]) / hh[1] * 100.0 >= i_min_break_pct
+    short_break := short_break and (ll[1] - close) / ll[1] * 100.0 >= i_min_break_pct
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SIGNAL LOGIC
+// ══════════════════════════════════════════════════════════════════════════════
+in_session = i_session == '' or time(timeframe.period, i_session) != 0
+
+long_signal  = long_break and is_consolidating[1] and i_trade_long and in_session
+short_signal = short_break and is_consolidating[1] and i_trade_short and in_session
+
+if i_one_trade
+    long_signal  := long_signal and strategy.position_size == 0
+    short_signal := short_signal and strategy.position_size == 0
+
+var int last_entry_bar = -9999
+if bar_index - last_entry_bar < i_min_bars_between
+    long_signal  := false
+    short_signal := false
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXECUTION
+// ══════════════════════════════════════════════════════════════════════════════
+plot(hh, 'HH', color=color.new(color.green, 50), linewidth=1)
+plot(ll, 'LL', color=color.new(color.red, 50), linewidth=1)
+bgcolor(is_consolidating ? color.new(color.yellow, 90) : na, title='Consolidation')
+
+if long_signal
+    sl = close - i_sl_atr_mult * atr_val
+    tp = close + (close - sl) * i_tp_rr
+    if i_max_sl_pts > 0 and close - sl > i_max_sl_pts
+        sl := close - i_max_sl_pts
+    if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+        tp := na
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('LONG RANGE | close=' + str.tostring(close) + ' hh=' + str.tostring(hh[1]) + ' range=' + str.tostring(range_size) + ' atr=' + str.tostring(atr_val))
+
+if short_signal
+    sl = close + i_sl_atr_mult * atr_val
+    tp = close - (sl - close) * i_tp_rr
+    if i_max_sl_pts > 0 and sl - close > i_max_sl_pts
+        sl := close + i_max_sl_pts
+    if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+        tp := na
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('SHORT RANGE | close=' + str.tostring(close) + ' ll=' + str.tostring(ll[1]) + ' range=' + str.tostring(range_size) + ' atr=' + str.tostring(atr_val))

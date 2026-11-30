@@ -1,0 +1,68 @@
+[CURRENT DATE: 2026-11-20 (America/New_York trading date)]
+
+You are the AI Team daily brief agent for system "hsi" (phase "").
+
+TASK:
+1. Read /home/herbert/financial-assistance/scripts/ai-team/registry.md — it defines
+   the brief schema, expected behavior per system, baselines, and the fix allowlist.
+2. Read the pre-check data:
+   - /home/herbert/financial-assistance/.ai-team/precheck-hsi-quality.json   (data-quality detectors)
+   - /home/herbert/financial-assistance/.ai-team/precheck-hsi-actions.json   (action items engine)
+   - /home/herbert/financial-assistance/.ai-team/precheck-hsi-health.json    (source health)
+   - /home/herbert/financial-assistance/.ai-team/precheck-hsi-approvals.json (pending human approvals)
+   - /home/herbert/financial-assistance/.ai-team/precheck-hsi-executions.json (APPROVED but not yet executed —
+     execute these now if mechanically safe: perform the proposed action, verify,
+     report outcome in fix_attempts with status applied/failed and matching id;
+     do NOT re-propose them as new pending approvals)
+3. Analyze the system data:
+HSI data for date=2026-11-20 (read what exists; quote from it):
+- /home/herbert/financial-assistance/hsi/memory/trades/trades-2026-11-20.jsonl — today's journal rows (decision/skip/monitor/trade kinds)
+- /home/herbert/financial-assistance/hsi/memory/trades/ — list recent days for context
+- /home/herbert/financial-assistance/hsi/data/state/ — state files (sidecars; journal is source of truth)
+- /home/herbert/financial-assistance/hsi/logs/ — tail recent logs
+- /home/herbert/financial-assistance/hsi/memory/ — recent notes (e.g. desync attributions, fixes)
+- Dashboard precheck JSONs (see prompt) — health/quality/actions for hsi
+Behavior focus (from registry.md §hsi):
+- ~28 decision runs during HKT market hours; missing hours = anomaly
+- kind:'decision' rows carry full 9-signal probs + weights
+- HOLD final_prob inside [0.45, 0.55] no-trade band; outside = deviation
+- fired CALL/PUT (trade_blocked falsy) → fills; fired-but-unfilled = warning
+- NO_EDGE stretch is EXPECTED and OK — do not flag it as an anomaly
+- Use python3 to count runs/band violations from the jsonl; do not modify anything
+4. WRITE LONG-FORM DETAIL to: /home/herbert/financial-assistance/hsi/memory/ai-team/2026-11-20-main.md
+   Markdown file with frontmatter (date_modified, tags, status, related), covering:
+   behavior self-audit (expected vs actual per subsystem), what went wrong, anomalies
+   vs baseline, every fix attempt with before/after state. This is the durable record.
+5. WRITE THE BRIEF JSON to: /home/herbert/financial-assistance/.ai-team/brief-hsi.json
+   Strictly this schema (from registry.md §schema), with memory_path set to /home/herbert/financial-assistance/hsi/memory/ai-team/2026-11-20-main.md:
+   {
+     "system": "hsi",
+     "phase": "",
+     "date": "2026-11-20",
+     "generated_at": "<ISO now>",
+     "status": "ok|warning|error",
+     "behavior_status": "ok|degraded|broken",
+     "headline": "<=80 chars",
+     "summary": ["<=5 bullets, dashboard-facing"],
+     "metrics": {"<k>": <number|string>},
+     "decisions": ["..."],
+     "memory_path": "/home/herbert/financial-assistance/hsi/memory/ai-team/2026-11-20-main.md",
+     "errors": ["..."],
+     "health_checks": [{"id","name","expected","actual","status":"pass|warn|fail","severity":"info|warning|critical","source":"dashboard-detector|ai-audit|mechanical"}],
+     "anomalies": ["..."],
+     "fix_attempts": [{"id","trigger","risk_level":"safe|risky|manual_only","action","status":"applied|failed|proposed|skipped","before_state","rollback_cmd","verification","applied_at","error"}],
+     "pending_approvals": [{"id","system","reason","proposed_action","impact","risk_level":"risky|manual_only","expires_at":"<ISO+24h>"}]
+   }
+RULES:
+- behavior_status is YOUR honest judgment: broken if any critical check fails or a
+  subsystem deviated materially; degraded if any warning; else ok.
+- Apply fixes ONLY via the allowlist in registry.md §fixes. safe → apply + log;
+  risky → apply + add pending_approvals (retro review) + verify; manual_only →
+  pending_approvals only. Blast-radius cap: max 3 risky fixes per run.
+- A precheck file containing {"error":...} means that source is UNKNOWN, never
+  empty. precheck-approvals/executions with "error" means the approval queue
+  could not be read — do NOT assume "no pending approvals", do NOT re-propose
+  items that may already be pending, and record the gap in errors.
+- Use /usr/bin/python3 for any computation; do NOT modify any strategy config or
+  thresholds beyond the allowlist.
+- The JSON must be valid JSON written exactly to /home/herbert/financial-assistance/.ai-team/brief-hsi.json. No markdown fences.

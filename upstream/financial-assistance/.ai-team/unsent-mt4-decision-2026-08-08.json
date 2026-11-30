@@ -1,0 +1,43 @@
+{
+  "system": "mt4",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T14:00:00Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/signal-algo-trade/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "Risk-on; SPY +0.6%, XAUUSD consolidating near 2450.",
+  "rules_checked": [
+    {
+      "rule": "mt4.signal-backed",
+      "status": "pass",
+      "detail": "WTI 4 signals today"
+    },
+    {
+      "rule": "mt4.wr-floor",
+      "status": "block",
+      "detail": "WTI WR 18% last 20"
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "WTI",
+      "action": "BUY",
+      "confidence": 0.42,
+      "size_hint": "0.5 lots",
+      "rationale": "Trend up but WR floor breached",
+      "risk_flags": [
+        "WR below floor"
+      ]
+    },
+    {
+      "symbol": "XAUUSD",
+      "action": "HOLD",
+      "confidence": 0.7,
+      "size_hint": null,
+      "rationale": "Selective long-only regime",
+      "risk_flags": []
+    }
+  ],
+  "overall": "HOLD",
+  "summary": "HOLD overall; WTI blocked by WR floor.",
+  "errors": []
+}

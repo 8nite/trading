@@ -1,0 +1,67 @@
+[
+  {
+    "days": 129,
+    "return_pct": 10.82,
+    "avg_deploy_pct": 40.2,
+    "max_deploy_pct": 51.2,
+    "sharpe": 3.23,
+    "max_dd_pct": 2.93,
+    "final_positions": 11,
+    "orders": 13,
+    "config": "A_baseline",
+    "pos_pct": "5.0",
+    "heat": "0.10"
+  },
+  {
+    "days": 129,
+    "return_pct": 12.44,
+    "avg_deploy_pct": 45.8,
+    "max_deploy_pct": 78.1,
+    "sharpe": 3.2,
+    "max_dd_pct": 2.93,
+    "final_positions": 17,
+    "orders": 19,
+    "config": "B_raise_heat",
+    "pos_pct": "5.0",
+    "heat": "0.18"
+  },
+  {
+    "days": 129,
+    "return_pct": 12.71,
+    "avg_deploy_pct": 52.7,
+    "max_deploy_pct": 67.7,
+    "sharpe": 2.96,
+    "max_dd_pct": 4.0,
+    "final_positions": 9,
+    "orders": 11,
+    "config": "C_raise_pos",
+    "pos_pct": "8.0",
+    "heat": "0.10"
+  },
+  {
+    "days": 129,
+    "return_pct": 16.51,
+    "avg_deploy_pct": 61.3,
+    "max_deploy_pct": 98.8,
+    "sharpe": 3.16,
+    "max_dd_pct": 4.0,
+    "final_positions": 16,
+    "orders": 19,
+    "config": "D_raise_both",
+    "pos_pct": "8.0",
+    "heat": "0.18"
+  },
+  {
+    "days": 129,
+    "return_pct": 16.49,
+    "avg_deploy_pct": 64.0,
+    "max_deploy_pct": 97.4,
+    "sharpe": 3.08,
+    "max_dd_pct": 4.19,
+    "final_positions": 15,
+    "orders": 31,
+    "config": "E_aggressive",
+    "pos_pct": "10.0",
+    "heat": "0.25"
+  }
+]

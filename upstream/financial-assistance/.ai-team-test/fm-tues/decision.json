@@ -1,0 +1,31 @@
+{
+  "system": "fund-manager",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T16:55:44Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/financial-assistance/.ai-team-test/fm-tues/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "Broad equity risk-on at 2026-08-05T13:15Z: SPY +0.8% (556.20), QQQ +1.1% (478.40), IWM +0.2% (218.90), GLD -0.3% (232.10). Fund-manager healthy (equity 248,500, positions_value 142,300, quality trusted), circuit breaker ACTIVE no trip, 0 action items, 0 pending approvals.",
+  "rules_checked": [
+    {"rule": "fm.watchlist-only", "status": "pass", "detail": "NVDA/AAPL/MSFT/TSLA all scored today with signals rows (run-log 13:04: scores 72/55/60/41)."},
+    {"rule": "fm.cooldown30d", "status": "pass", "detail": "NVDA NOT bought: run-log 13:08 'buys today: 0, execution deferred to 13:15 review'; no leg in 13:15Z exposure. No cooldown."},
+    {"rule": "fm.cooldown30d", "status": "block", "detail": "AAPL bought 32d ago, cooldown active until 2026-08-20; no BUY."},
+    {"rule": "fm.cooldown30d", "status": "block", "detail": "MSFT bought 5d ago, cooldown until 2026-09-01; no BUY."},
+    {"rule": "fm.2-per-day", "status": "pass", "detail": "Buys today 0 (run-log 13:08); this run recommends 1 BUY (NVDA) <= TSFA cap 2."},
+    {"rule": "fm.breaker", "status": "pass", "detail": "circuit_breaker_state ACTIVE, no trip (run-log 13:06)."},
+    {"rule": "fm.thesis-close", "status": "warn", "detail": "AAPL thesis 3 <= 4 but pnl +1.2% and news compound +0.030 give no SELL overlay/price support."},
+    {"rule": "fm.thesis-close", "status": "warn", "detail": "TSLA thesis 5 > 4 -> HOLD despite pnl -8.1%; no overlay, sentiment -0.189."},
+    {"rule": "fm.risk-cap", "status": "pass", "detail": "Max concentration MSFT 33,440/142,300 = 23.50% < 25%; no adds to existing positions."},
+    {"rule": "fm.weights", "status": "pass", "detail": "No threshold/weight changes proposed; NVDA contribs (news +0.04, tech +0.12, fund +0.34) inside formula."},
+    {"rule": "fm.news-context", "status": "pass", "detail": "NVDA news_contrib +0.04 and raw +0.42x0.8 only tilt within news weight 0.20; never overrides blocks."},
+    {"rule": "fm.router-cost", "status": "warn", "detail": "llm_calls / LLM_DAILY_COST_CAP_USD not present in sources; cost guard not assessable, no violation observed."}
+  ],
+  "decisions": [
+    {"symbol": "NVDA", "action": "BUY", "confidence": 0.70, "size_hint": null, "rationale": "System's own signal is BUY (score 72, thesis 8, run-log 13:04) with execution deferred to the 13:15 review; run-log 13:08 confirms buys today = 0, so fm.cooldown30d does not apply and buys stay within TSFA cap 2/2. All rules pass; confidence 0.70 >= 0.65 floor.", "risk_flags": ["unfilled - execution deferred to 13:15 review", "risk-on chase: QQQ +1.1% intraday", "no NVDA leg in 13:15Z exposure yet"]},
+    {"symbol": "AAPL", "action": "HOLD", "confidence": 0.60, "size_hint": null, "rationale": "BUY blocked by cooldown until 2026-08-20 (bought 32d ago). Thesis 3 <= 4 but SELL needs overlay/price support which is absent (pnl +1.2%, news compound +0.030, risk-on market) - only one of two SELL conditions holds.", "risk_flags": ["cooldown until 2026-08-20", "thesis health 3"]},
+    {"symbol": "MSFT", "action": "HOLD", "confidence": 0.70, "size_hint": null, "rationale": "BUY blocked by cooldown (bought 5d ago, active until 2026-09-01); thesis 6 > 4 so no SELL per fm.thesis-close; pnl -0.4% is flat. Largest concentration 23.50% of positions_value, below 25% cap, no adds.", "risk_flags": ["cooldown until 2026-09-01", "pnl -0.4%", "concentration 23.50% near cap"]},
+    {"symbol": "TSLA", "action": "HOLD", "confidence": 0.60, "size_hint": null, "rationale": "Thesis 5 > 4 forces HOLD per fm.thesis-close despite pnl -8.1%; score 41 with no overlay and weak sentiment (news -0.21 x 0.9 = -0.189) gives no BUY case. Explicitly no adds to the losing position (no martingale).", "risk_flags": ["pnl -8.1%, no averaging down", "weak news sentiment -0.189"]}
+  ],
+  "overall": "BUY",
+  "summary": "One defensible action today: confirm the system's deferred NVDA BUY (score 72, thesis 8, buys today 0, cooldown clear, breaker active). AAPL/MSFT HOLD on cooldown blocks, TSLA HOLD on thesis/no-overlay - no sells, no adds to losers.",
+  "errors": ["llm_calls / LLM_DAILY_COST_CAP_USD not in provided sources - fm.router-cost not assessable"]
+}

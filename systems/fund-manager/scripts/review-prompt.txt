@@ -1,0 +1,53 @@
+You are reviewing the algo-trading system for debugging and fine-tuning. Work through these steps in order:
+
+1. READ RECENT LOGS: Read the last 200 lines of /home/herbert/financial-assistance/logs/algo-trading.log and /home/herbert/financial-assistance/logs/algo-trading-listener.log to identify any errors, warnings, or anomalies.
+
+2. CHECK RUN HISTORY: Run this command to query MongoDB for recent run summaries and signal stats:
+cd /home/herbert/financial-assistance/algo-trading && .venv/bin/python scripts/review_query.py
+
+3. CHECK ALPACA POSITIONS AND P&L: Run this command to see current open positions and recent order outcomes:
+cd /home/herbert/financial-assistance/algo-trading && .venv/bin/python scripts/review_alpaca.py
+
+4. CHECK AV PROXY QUOTA: Run: curl -sk https://av-proxy.nexvision.cc/quota
+
+5. ANALYZE AND IDENTIFY ISSUES: Based on everything you have seen, analyze:
+   - Are there recurring errors or warnings in the logs?
+   - Are signals being generated consistently each trading day?
+   - Which tickers keep appearing — is there over-concentration?
+   - Are orders being blocked by risk checks? If so, which check and why?
+   - How are open positions performing (unrealized PnL)?
+   - Is the news signal contributing meaningfully or mostly 0.0 due to quota issues?
+   - Are there tickers with insufficient_bars errors — should they be pre-filtered?
+   - Are the signal weights (news=0.30, tech=0.50, fund=0.20) producing good signal quality?
+   - Is the BUY threshold of 0.30 too aggressive or too conservative?
+   - Are any code changes or bug fixes needed based on the log errors?
+
+6. SUGGEST IMPROVEMENTS: Write 3-5 specific, actionable tuning suggestions based on your analysis. Be concrete — for example: "Raise BUY threshold to 0.40 because only low-conviction signals are passing", "Pre-filter tickers with zero Alpaca bars from the candidate pool to stop wasting signal engine cycles", "Add max 5% equity cap per position to reduce concentration risk".
+
+7. SEND TELEGRAM REPORT: Send a concise summary via Telegram using the /telegram-notify skill. The report should include:
+   - Date range reviewed and number of runs
+   - Signals generated and orders placed this period
+   - Open positions count and total unrealized PnL
+   - Top 3 issues found in logs or performance
+   - Top 3 tuning suggestions
+   Keep it scannable with short bullet points.
+
+8. WRITE TO MEMORY: Persist findings to the knowledge graph. Do TWO things:
+
+   A) Write a full review note at `memory/trading-journal/system-reviews/YYYY-MM-DD.md`:
+      - Frontmatter: date, tags (system-review, algo-trading, [key-issues]), key metrics (signals_7d, equity, unrealized_pnl, positions_count, mongo_reconnects)
+      - System Health: table of signals, errors, quota, uptime metrics with ✅/⚠️/🔴 status
+      - Run History: last 7 days table (Date, Candidates, Signals, Notes)
+      - Portfolio Status: equity, deployment %, concentration risks (>5% per ticker), bleeding positions (>-5% unrealized)
+      - Issues Found: grouped by 🔴 Critical / 🟡 Moderate / 🔵 Latent severity. Embed inline wikilinks to related notes: [[daily/YYYY-MM-DD]], [[trades/YYYY-MM-DD-SYMBOL]], [[lessons/YYYY-MM-DD-slug]] wherever relevant (not just in a "Related" section at the end).
+      - Tuning Action Items: table with columns (#, Action, Priority, Status). New items default to ⏳ Pending.
+      - Decisions Applied: log any tuning changes since last review, with rationale. "None" if no changes.
+      - Use > [!danger] callouts for critical items.
+
+   B) Update the Trading Journal dashboard at `memory/trading-journal/Trading Journal.md`:
+      - Add (or update) a line at the end under a "## Recent System Reviews" section: 
+        `- [[system-reviews/YYYY-MM-DD|System Review — YYYY-MM-DD]] — 1-line summary of key finding`
+      - If the section doesn't exist yet, add it above the file's footnote/end.
+      - If a line for today's date already exists, skip adding a duplicate.
+
+   This note feeds the knowledge graph — future sessions will read it cold. Wikilinks create the cross-file edges that allow graphify to cluster the review into a meaningful community.

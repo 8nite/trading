@@ -1,0 +1,1 @@
+/home/herbert/work-assistance/CLAUDE.md

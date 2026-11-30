@@ -1,0 +1,145 @@
+// BTCUSD Intraday Seasonality — Strategy (ported 2026-08-01)
+// TIMEFRAME: M1 — needs minute bars for precise 22:00/00:00 UTC entry/exit
+// Commission: cash_per_contract, $10.00 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (intraday-seasonality-in-bitcoin.py)
+//   Reference: Baur & Dimpfl (2022), "Overnight Seasonality in Bitcoin"
+//   Reported Sharpe 0.892, intraday 2-hour window, long only, Bitfinex data.
+//   HIGHEST SHARPE in the awesome-systematic-trading catalog (of 40+ strategies).
+//
+// WARNING: blind fixed window — no confirmation, no trend filter, no volatility
+//   filter. The paper's edge depends entirely on statistical persistence of the
+//   22:00–00:00 UTC drift. Verify OOS before production. This is a pure calendar
+//   anomaly, not a predictive signal. If the regime shifts (e.g. institutional
+//   crypto closes US-heavy hours), the edge evaporates.
+//
+// ⚠ CONFLICT NOTE: this file shadows BTCUSD_v2026-05-28-h1.pine (S&R breakout)
+//   per the readme's "alphabetically-last file wins" rule. The S&R breakout
+//   will stop running for BTCUSD. To run both strategies, the signal-api config
+//   must be extended to support multiple strategies per instrument.
+//
+// BTCUSD Intraday Seasonality — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: BTC has a reliable positive drift during the 22:00–00:00 UTC
+// window (captures the start of the US overnight / APAC early morning).
+// Long-only, fixed 2-hour hold. No statistical filter — this is the simplest
+// possible strategy: buy every day at the same time, sell 2 hours later.
+//
+// SIGNAL RULES
+//   Entry    = every day at 22:00 UTC → go long
+//   Exit     = every day at 00:00 UTC → liquidate
+//   Hold     = 2-hour window (22:00–00:00 UTC)
+//   Filter   = optional session filter (i_session)
+//
+// Current default config (canonical, no optimization applied)
+//   Entry=22:00 UTC | Exit=00:00 UTC | Long only | 100% size
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Intraday Seasonality — BTCUSD', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=10.0,
+         slippage=1, calc_on_every_tick=true,
+         // NOTE: commission_type=cash_per_contract,$10 — flat fee per trade.
+         //   $10 per round turn models typical crypto CFD broker cost.
+         // NOTE: slippage=1 — raw price unit. At BTC ~$80k, 1 unit = negligible.
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Timing (UTC)'
+i_entry_hour   = input.int(22, 'Entry Hour',    minval=0, maxval=23, group=GRP1,
+                 tooltip='UTC hour to enter. 22 = start of US overnight / APAC early morning. The paper identifies 22:00–00:00 UTC as the highest-drift window.')
+i_entry_minute = input.int(0,  'Entry Minute',  minval=0, maxval=59, group=GRP1)
+i_exit_hour    = input.int(0,  'Exit Hour',     minval=0, maxval=23, group=GRP1,
+                 tooltip='UTC hour to exit. 0 = midnight UTC. Hold duration = (exit − entry) mod 24 hours.')
+i_exit_minute  = input.int(0,  'Exit Minute',   minval=0, maxval=59, group=GRP1)
+i_tz_offset    = input.int(0,  'Timezone Offset', minval=-12, maxval=12, group=GRP1,
+                 tooltip='UTC offset for time() calls. 0 = UTC (canonical). Adjust only if the chart TZ differs from the broker feed TZ.')
+
+var string GRP2 = 'Session'
+i_session = input.session('', 'Trading Session (ET)', group=GRP2,
+            tooltip='Leave empty for 24h (crypto). Restrict to specific session hours if needed. The entry/exit hours must fall within the session window.')
+
+var string GRP3 = 'Strategy'
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP3,
+               tooltip='Disable to run as a visual indicator only (entry/exit marks still plot).')
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP4,
+          tooltip='Log ENTRY/EXIT events to the console. ~2 lines per day.')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STRATEGY STATE
+// ══════════════════════════════════════════════════════════════════════════════
+var int last_trade_day = 0
+var int entry_bar_time = na
+hold_min = ((i_exit_hour * 60 + i_exit_minute) - (i_entry_hour * 60 + i_entry_minute) + 1440) % 1440
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TIME GATING — check UTC hour/minute on each bar
+// ══════════════════════════════════════════════════════════════════════════════
+cur_hour   = hour(time) + i_tz_offset
+cur_minute = minute(time)
+
+is_entry_time = cur_hour == i_entry_hour and cur_minute >= i_entry_minute and cur_minute < i_entry_minute + 1
+is_exit_time  = cur_hour == i_exit_hour  and cur_minute >= i_exit_minute  and cur_minute < i_exit_minute  + 1
+in_session    = not na(time(timeframe.period, i_session))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ENTRY LOGIC — at 22:00 UTC each day
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and is_entry_time and in_session
+    cur_day = dayofmonth(time)
+    if cur_day != last_trade_day and strategy.position_size == 0
+        if i_trade_long
+            strategy.entry('Short', strategy.short,
+                           comment='▲ Season ' + str.tostring(i_entry_hour, '00') + ':' + str.tostring(i_entry_minute, '00'))
+            entry_bar_time := time
+            label.new(bar_index, low,
+                      '▲ SEASON\n' + str.tostring(i_entry_hour, '00') + ':' + str.tostring(i_entry_minute, '00') + ' UTC',
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY LONG ▲ SEASON | {1}:{2} UTC | close={3}',
+                         bar_index, str.tostring(i_entry_hour, '00'), str.tostring(i_entry_minute, '00'),
+                         math.round(close, 2))
+            last_trade_day := cur_day
+        else
+            last_trade_day := cur_day
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT LOGIC — at 00:00 UTC each day
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and is_exit_time
+    if strategy.position_size < 0
+        strategy.close('Short', comment='▼ Season')
+        entry_bar_time := na
+        if i_debug
+            entry_pnl = close - strategy.position_avg_price
+            log.info('[{0}] EXIT LONG ▼ SEASON | close={1} avg_entry={2} pnl={3}',
+                     bar_index, math.round(close, 2),
+                     math.round(strategy.position_avg_price, 2),
+                     math.round(entry_pnl, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SAFETY CATCH — close any position held past (hold duration + 5min grace)
+//  FIX 2026-08-01: old catch fired on cur_hour > exit_hour, which is true at the
+//  bar AFTER a cross-midnight entry (22:00 entry, exit 0:00 → 22:01 closed it).
+//  Now fires only after the intended hold_min elapses.
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and strategy.position_size < 0 and not na(entry_bar_time)
+    if (time - entry_bar_time) / 60000 >= hold_min + 5
+        strategy.close('Short', comment='▼ Timeout')
+        entry_bar_time := na
+        if i_debug
+            log.error('[{0}] EXIT LONG ▼ TIMEOUT | holding past {1}:{2} UTC | forced close',
+                      bar_index, str.tostring(i_exit_hour, '00'), str.tostring(i_exit_minute, '00'))

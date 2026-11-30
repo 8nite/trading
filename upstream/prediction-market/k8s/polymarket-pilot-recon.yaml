@@ -1,0 +1,108 @@
+# Gate-5 pilot recon (chain vs ledger vs shadow), every 6h.
+# Runs scripts/pilot_recon.py: pUSD spent vs ledger notionals, venue
+# order states vs ledger rows, held tokens vs ledger token_ids, live
+# fills vs shadow twins. On ANY mismatch it sets the durable live_halt
+# flag (engine _send refuses until an operator clears it) and Telegrams.
+# Evidence lives in the job logs (kubectl logs -n trading job/<name>).
+#
+# Image must stay in sync with the engine tag: the registry keeps ~13
+# tags and prunes old ones (2026-11-14: v4.52-fills-gas pruned with the
+# v4.52 push → ImagePullBackOff stalled recon 5d until re-pinned).
+# scripts/pilot_recon.py ships in every image (Dockerfile COPY . .).
+#
+# Writes are ONE row (live_halt) on mismatch only — PVC is mounted
+# read-write like the engine (same node, WAL + busy_timeout absorb it).
+# Venue reads need the live-keys secret (read-only key-copy pattern,
+# same as the shakedown Job) + Telegram env from dashboard-secret.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: polymarket-pilot-recon
+  namespace: trading
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          initContainers:
+            - name: key-copy
+              image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+              imagePullPolicy: Always
+              securityContext:
+                runAsUser: 0
+              command: ["sh", "-c", "cp /secrets-src/keys.json /secrets-live/keys.json && chown 1000:1000 /secrets-live/keys.json && chmod 600 /secrets-live/keys.json && ls -l /secrets-live/keys.json"]
+              volumeMounts:
+                - name: live-keys-src
+                  mountPath: /secrets-src
+                  readOnly: true
+                - name: live-keys
+                  mountPath: /secrets-live
+          containers:
+            - name: recon
+              image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+              imagePullPolicy: Always
+              command: ["python", "scripts/pilot_recon.py"]
+              env:
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+                - name: ENGINE_DB_PATH
+                  value: "/app/data/polymarket.db"
+                - name: ENGINE_LIVE_EQUITY_FLOOR_USD
+                  value: "162.46"
+                - name: HTTP_PROXY
+                  value: "http://18.166.252.24:8888"
+                - name: HTTPS_PROXY
+                  value: "http://18.166.252.24:8888"
+                - name: NO_PROXY
+                  value: "localhost,127.0.0.1,.cluster.local,.trading.svc,10.0.0.0/8,polymarket"
+                - name: ENGINE_LIVE_KEY_PATH
+                  value: "/secrets/live/keys.json"
+                - name: LIVE_SIG_TYPE
+                  value: "3"
+                - name: LIVE_FUNDER
+                  value: "0x34D4F74Ab7cAA5761076b479B1Bdda2B96d4Dd25"
+                - name: ENGINE_TELEGRAM_BOT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: dashboard-secret
+                      key: TELEGRAM_BOT_TOKEN
+                - name: ENGINE_TELEGRAM_CHAT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: dashboard-secret
+                      key: TELEGRAM_CHAT_ID
+              volumeMounts:
+                - name: live-keys
+                  mountPath: /secrets/live
+                  readOnly: true
+                - name: engine-data
+                  mountPath: /app/data
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "200m"
+                  memory: "512Mi"
+          volumes:
+            - name: live-keys-src
+              secret:
+                secretName: polymarket-live-keys
+                defaultMode: 0600
+            - name: live-keys
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: engine-data
+              persistentVolumeClaim:
+                claimName: polymarket-data

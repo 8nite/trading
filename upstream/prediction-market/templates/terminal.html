@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hot-garbage // POLYMARKET BOT V4.2</title>
+<!-- Terminal V4.2 (architecture §2.6). Vanilla JS only; the legacy dashboard
+     stylesheet is untouched and stays scoped to /classic. -->
+<link rel="stylesheet" href="/static/css/terminal.css?v=2">
+</head>
+<body class="term">
+<div class="t-shell">
+
+    <!-- ============================================================ header -->
+    <header class="t-header" id="terminal-header" aria-label="header strip">
+        <div class="t-banner-row">
+            <div>
+                <div id="term-id-banner">hot-garbage // POLYMARKET BOT <span class="hg-accent">V4.2</span></div>
+                <div id="term-strategy-desc">HFT MAKER + DIRECTIONAL MICRO-BETS + CHEAP COMPLETE SETS + DYNAMIC HEDGE</div>
+            </div>
+            <div class="t-header-right">
+                <div id="latency-chip" title="engine ingest→decision pipeline latency (median)">
+                    <span class="lbl">LATENCY</span><span class="mono-num"><span id="latency-ms">—</span> ms</span>
+                </div>
+                <div id="conn-badge" data-state="init">CONNECTING</div>
+            </div>
+        </div>
+
+        <div class="t-tickers" id="ticker-cards">
+            <div class="ticker-card" id="ticker-BTC">
+                <span class="ticker-sym up">BTC</span>
+                <span class="ticker-spot mono-num" data-field="spot">$ —</span>
+                <span class="ticker-mult mono-num" data-field="mult">5m mult —</span>
+                <span class="ticker-edge mono-num" data-field="edge">edge target —¢ · set —</span>
+            </div>
+            <div class="ticker-card" id="ticker-ETH">
+                <span class="ticker-sym up">ETH</span>
+                <span class="ticker-spot mono-num" data-field="spot">$ —</span>
+                <span class="ticker-mult mono-num" data-field="mult">5m mult —</span>
+                <span class="ticker-edge mono-num" data-field="edge">edge target —¢ · set —</span>
+            </div>
+        </div>
+
+        <section class="tape-strip-wrap t-panel" aria-label="execution tape">
+            <div class="t-panel-title">EXECUTION TAPE
+                <span class="t-note" id="tape-note">newest first</span></div>
+            <div id="tape-strip" aria-live="polite"></div>
+        </section>
+
+        <!-- stale / degradation indicator strip (VAL-UI-021, VAL-CROSS-110):
+             hidden while every feed is healthy -->
+        <div id="degrade-strip" role="status" aria-live="polite">
+            <span class="dg-part" id="dg-transport">
+                <span class="dg-dot"></span>
+                <span class="dg-txt">CONNECTING — waiting for first engine tick…</span>
+            </span>
+            <span class="dg-part warn" id="dg-spot" style="display:none">
+                <span class="dg-dot"></span>
+                <span class="dg-txt">SPOT FEED DEGRADED</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- ============================================== main 3-column band -->
+    <main class="t-main">
+        <div id="left-col" style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+        <!-- wallet / risk health (left) -->
+        <section class="t-panel" id="wallet-panel" aria-label="wallet panel">
+            <div class="t-panel-title">WALLET &amp; RISK
+                <span class="t-note">paper</span></div>
+            <div class="wallet-grid">
+                <div class="w-cell w-wide">
+                    <div class="w-label">LIFETIME PNL</div>
+                    <div class="w-value w-pnl mono-num" id="w-pnl">$0.00</div>
+                    <div class="w-sub mono-num" id="w-pnl-breakdown"><span id="w-realized">realized $0.00</span> · <span id="w-unrealized">unrealized $0.00</span></div>
+                    <div class="w-sub mono-num" id="w-equity">equity $0.00</div>
+                    <div class="w-sub mono-num" id="w-deposited">deposited $0.00</div>
+                </div>
+                <div class="w-cell">
+                    <div class="w-label">TOTAL FILLS</div>
+                    <div class="w-value mono-num" id="w-fills">0</div>
+                </div>
+                <div class="w-cell">
+                    <div class="w-label">WIN RATE <span class="w-info" title="win rate = settled windows won / decided, not dollars — equity = cash + unrealized, PnL = equity - deposited, high price needs higher win% to profit" style="cursor:help;color:var(--t-faint)">ⓘ</span></div>
+                    <div class="w-value mono-num" id="w-winrate" title="win rate = settled windows won / decided, not dollars — equity = cash + unrealized, PnL = equity - deposited, high price needs higher win% to profit">0%</div>
+                    <div class="w-sub mono-num" id="w-record" title="win rate = settled windows won / decided, not dollars — equity = cash + unrealized, PnL = equity - deposited, high price needs higher win% to profit">0W / 0L</div>
+                </div>
+                <div class="w-cell w-wide">
+                    <div class="w-label">EQUITY CURVE <span class="t-note mono-num" id="w-equity-range">since start</span></div>
+                    <canvas id="w-equity-curve" class="chart-canvas short"
+                            aria-label="equity curve since inception"></canvas>
+                </div>
+                <div class="w-cell w-wide">
+                    <div class="w-label">DRAWDOWN INDEX <span id="w-dd-val" class="mono-num">0.0/10</span></div>
+                    <div class="gauge-track"><div class="gauge-fill" id="w-dd-gauge"></div></div>
+                </div>
+                <div class="w-cell w-wide">
+                    <div class="w-label">DIRECTIONAL INVENTORY</div>
+                    <div class="split-bar">
+                        <div class="seg-up" id="w-dir-up"></div>
+                        <div class="seg-down" id="w-dir-down"></div>
+                    </div>
+                    <div class="split-labels mono-num">
+                        <span class="up" id="w-dir-up-lbl">0% Up</span>
+                        <span class="down" id="w-dir-down-lbl">0% Down</span>
+                    </div>
+                </div>
+                <div class="w-cell w-wide">
+                    <div class="w-label">INVENTORY SPLIT</div>
+                    <div class="matched-split">
+                        <svg id="w-split-donut" width="92" height="92" viewBox="0 0 42 42"
+                             role="img" aria-label="matched vs residual inventory split"></svg>
+                        <div class="donut-center mono-num" id="w-split-center">—</div>
+                    </div>
+                    <div class="legend-line mono-num">
+                        <span><span class="legend-dot" style="background:#35d07f"></span>MATCHED <b id="w-matched-pct">—</b></span>
+                        <span><span class="legend-dot" style="background:#ffb347"></span>RESIDUAL <b id="w-residual-pct">—</b></span>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- trade history panel: below wallet (feature terminal-trade-history-winrate-clarity) -->
+        <section class="t-panel" id="trade-history-panel" aria-label="trade history panel">
+            <div class="t-panel-title">TRADE HISTORY
+                <span class="t-note" id="trade-history-note">newest first · 50 max</span></div>
+            <div class="th-table-wrap">
+                <table class="th-table" aria-label="recent fills">
+                    <thead>
+                        <tr>
+                            <th>TIME</th>
+                            <th>WINDOW</th>
+                            <th>SIDE</th>
+                            <th>PRICE</th>
+                            <th>SIZE</th>
+                            <th>FEE</th>
+                            <th>LIQ</th>
+                            <th>PNL</th>
+                        </tr>
+                    </thead>
+                    <tbody id="trade-history-body">
+                        <tr class="th-empty-row"><td colspan="8" class="th-empty">no fills yet</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="th-pagination mono-num" id="trade-history-pagination" style="display:none">
+                <button class="th-page-btn" id="th-prev" aria-label="previous page">‹ prev</button>
+                <span id="th-page-info">1 / 1</span>
+                <button class="th-page-btn" id="th-next" aria-label="next page">next ›</button>
+            </div>
+            <div class="w-sub mono-num th-degrade" id="trade-history-degrade" style="display:none">degraded — retrying</div>
+            <div class="w-sub mono-num th-positions-note" id="trade-history-positions-note" style="display:none"></div>
+        </section>
+        </div>
+        <!-- center column: spot chart + order ladder (architecture §2.6) -->
+        <div id="center-col" style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+            <section class="t-panel" id="chart-panel" aria-label="spot chart panel">
+                <div class="t-panel-title">SPOT CHART
+                    <span class="t-note">BTC ref · 5s buckets · ▲ fills</span></div>
+                <canvas id="spot-chart" class="chart-canvas"
+                        aria-label="reference spot candlestick chart"></canvas>
+            </section>
+            <section class="t-panel" id="ladder-panel" aria-label="order ladder panel">
+                <div class="t-panel-title">ORDER LADDER
+                    <span class="t-note" id="ladder-note">—</span></div>
+                <div id="ladder-chips" class="ladder-chips" role="tablist"
+                     aria-label="ladder window selector"></div>
+                <div class="ladder-legend mono-num">
+                    <span><b class="up">BID</b>/<b class="down">ASK</b> market</span>
+                    <span><span class="legend-dot" style="background:#53c6e0"></span>BOT quote
+                        <i>(B=buy A=sell)</i></span>
+                </div>
+                <div id="ladder-body" class="ladder-body"></div>
+            </section>
+        </div>
+
+        <!-- lifecycle (right) -->
+        <section class="t-panel" id="lifecycle-panel" aria-label="lifecycle panel">
+            <div class="t-panel-title">CONTRACT LIFECYCLE
+                <span class="t-note" id="lc-note">— active</span></div>
+            <div id="window-grid"></div>
+            <div class="t-panel-title">RESOLUTION MATRIX
+                <span class="t-note" id="rm-note">recent settlements</span></div>
+            <div id="resolution-matrix"></div>
+        </section>
+    </main>
+
+    <!-- ==================================================== bottom row -->
+    <div class="t-bottom">
+        <section class="t-panel" id="edge-panel" aria-label="edge matrix panel">
+            <div class="t-panel-title">EDGE MATRIX
+                <span class="t-note">fair% vs mkt¢ · avg edge
+                    <b id="edge-avg" class="mono-num">—</b>
+                    · <span id="edge-count" class="mono-num">0</span> pts</span></div>
+            <canvas id="edge-canvas" class="chart-canvas short"
+                    aria-label="edge matrix scatter"></canvas>
+        </section>
+        <section class="t-panel" id="sankey-panel" aria-label="hedge flow panel">
+            <div class="t-panel-title">HEDGE FLOW SANKEY
+                <span class="t-note">signals → fills/hedges/mints → inventory</span></div>
+            <svg id="sankey-svg" class="sankey-svg" role="img"
+                 aria-label="hedge flow sankey diagram"></svg>
+        </section>
+    </div>
+
+    <!-- ================================================== neural shell -->
+    <section class="t-panel" id="neural-panel" aria-label="neural shell panel">
+        <div class="t-panel-title">NEURAL SHELL
+            <span class="t-note" id="neural-note">—</span></div>
+        <div class="neural-grid">
+            <div class="nf-ingest" id="neural-features"
+                 aria-label="feature vector ingest layer"></div>
+            <canvas id="neural-canvas" class="neural-canvas"
+                    aria-label="activation cluster"></canvas>
+            <div class="nf-output">
+                <div class="w-label">FAIR P(UP)</div>
+                <div id="neural-pup" class="pup mono-num">—</div>
+                <div id="neural-conf" class="w-sub mono-num dim">conf —</div>
+                <div class="w-label" style="margin-top:6px">EXECUTION RIBBONS</div>
+                <div id="neural-lanes" class="lanes"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========================================================== footer -->
+    <footer class="t-footer t-panel" id="telemetry-footer" aria-label="footer telemetry">
+        <span class="f-item"><span class="f-label">MED SIZE</span><span class="f-val mono-num" data-tel="median_size">0</span></span>
+        <span class="f-item"><span class="f-label">AVG SIZE</span><span class="f-val mono-num" data-tel="avg_size">0</span></span>
+        <span class="f-item"><span class="f-label">VWAP SUM</span><span class="f-val mono-num" data-tel="vwap_sum">$0.00</span></span>
+        <span class="f-item"><span class="f-label">DEPOSITS</span><span class="f-val mono-num" data-tel="deposits">$0.00</span></span>
+        <span class="f-item"><span class="f-label">VOLUME</span><span class="f-val mono-num" data-tel="volume">$0.00</span></span>
+        <span class="f-item"><span class="f-label">FILLS</span><span class="f-val mono-num" data-tel="fill_count">0</span></span>
+        <span class="f-item dim" id="footer-src" title="active transport">src —</span>
+    </footer>
+</div>
+
+<!-- Socket.IO client from CDN; bus falls back to 1 s /api/engine/state polling
+     when either this script or the socket fails to load/connect. -->
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="/static/js/terminal/bus.js?v=2"></script>
+<script src="/static/js/terminal/format.js?v=3"></script>
+<script src="/static/js/terminal/header.js?v=4"></script>
+<script src="/static/js/terminal/wallet.js?v=3"></script>
+<script src="/static/js/terminal/lifecycle.js?v=4"></script>
+<script src="/static/js/terminal/chart.js?v=2"></script>
+<script src="/static/js/terminal/neural.js?v=2"></script>
+<script src="/static/js/terminal/edge.js?v=2"></script>
+<script src="/static/js/terminal/sankey.js?v=2"></script>
+<script src="/static/js/terminal/degrade.js?v=2"></script>
+<script src="/static/js/terminal/telemetry.js?v=3"></script>
+<script src="/static/js/terminal/trade-history.js?v=1"></script>
+</body>
+</html>

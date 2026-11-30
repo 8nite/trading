@@ -1,0 +1,275 @@
+# Polymarket restart forensics: every 5 min record engine pod identity +
+# container restartCount; on ANY change (in-place container restart OR pod
+# replacement via deploy/eviction) capture lastState + recent k8s events and
+# alert. Both reset the Gate-1 7d clock, and k8s events expire in ~1h, so
+# without this the "why" is unrecoverable after the fact (cf. 2026-10-15
+# exit-137 SIGKILL, reason Error, cause unknown).
+#
+# Safe to apply anytime: CronJob + RBAC + state ConfigMap only, never
+# touches the engine Deployment (no pod restart, no Gate-1 clock reset).
+#
+# Telegram (optional, shared with the watchdog): create once to activate
+# phone alerts for BOTH jobs; without it this job logs + exits 1 on alert
+# (visible via `kubectl get jobs -n trading`):
+#   kubectl create secret generic polymarket-watchdog -n trading \
+#     --from-literal=TELEGRAM_BOT_TOKEN='<token>' \
+#     --from-literal=TELEGRAM_CHAT_ID='<chat id>'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: polymarket-forensics
+  namespace: trading
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: polymarket-forensics
+  namespace: trading
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["polymarket-forensics-state"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: polymarket-forensics
+  namespace: trading
+subjects:
+  - kind: ServiceAccount
+    name: polymarket-forensics
+    namespace: trading
+roleRef:
+  kind: Role
+  name: polymarket-forensics
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: polymarket-forensics-state
+  namespace: trading
+data:
+  state.json: "{}"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: polymarket-forensics
+  namespace: trading
+spec:
+  schedule: "*/5 * * * *"
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: polymarket-forensics
+          restartPolicy: OnFailure
+          containers:
+            - name: forensics
+              image: python:3.12-slim
+              env:
+                - name: TELEGRAM_BOT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: polymarket-watchdog
+                      key: TELEGRAM_BOT_TOKEN
+                      optional: true
+                - name: TELEGRAM_CHAT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: polymarket-watchdog
+                      key: TELEGRAM_CHAT_ID
+                      optional: true
+              command:
+                - python3
+                - -c
+                - |
+                  import json, os, ssl, time, urllib.request
+
+                  API = "https://kubernetes.default.svc"
+                  SA = "/var/run/secrets/kubernetes.io/serviceaccount"
+                  STATE_CM = "polymarket-forensics-state"
+
+                  def api(method, path, body=None):
+                      with open(f"{SA}/token") as f:
+                          tok = f.read().strip()
+                      with open(f"{SA}/namespace") as f:
+                          ns = f.read().strip()
+                      ctx = ssl.create_default_context(
+                          cafile=f"{SA}/ca.crt")
+                      data = (json.dumps(body).encode()
+                              if body is not None else None)
+                      req = urllib.request.Request(
+                          API + path.format(ns=ns), data=data, method=method,
+                          headers={"Authorization": f"Bearer {tok}",
+                                   "Content-Type": "application/json",
+                                   "Accept": "application/json"})
+                      with urllib.request.urlopen(req, timeout=10,
+                                                   context=ctx) as r:
+                          return json.load(r)
+
+                  def k8s_get(path):
+                      return api("GET", path)
+
+                  def k8s_get_retry(path, tries=3):
+                      # Absorb transient API/DNS blips (cf. 2026-10-17
+                      # gaierror -3): an unhandled first-attempt crash exits 1
+                      # and the kubelet retry used to page TradingPodRestart.
+                      # Persistent failure still raises (job retry → Failed is
+                      # the visible signal); anomaly detection below is
+                      # unchanged.
+                      last = None
+                      for i in range(tries):
+                          try:
+                              return k8s_get(path)
+                          except Exception as e:
+                              last = e
+                              print(f"forensics: k8s read retry "
+                                    f"{i + 1}/{tries}: {e}")
+                              time.sleep(5 * (i + 1))
+                      raise last
+
+                  ns = open(f"{SA}/namespace").read().strip()
+                  pods = k8s_get_retry(
+                      "/api/v1/namespaces/{ns}/pods"
+                      "?labelSelector=app%3Dpolymarket").get("items", [])
+                  engine = [p for p in pods
+                            if (p.get("metadata", {}).get("ownerReferences")
+                                or [{}])[0].get("kind") != "Job"]
+                  try:
+                      stored = json.loads(
+                          k8s_get_retry("/api/v1/namespaces/{ns}/configmaps/"
+                                  + STATE_CM)["data"].get("state.json",
+                                                           "{}"))
+                  except Exception as e:
+                      print(f"forensics: state read failed: {e}")
+                      stored = {}
+
+                  alerts, state = [], {}
+                  baseline = not stored
+                  for p in engine:
+                      meta = p.get("metadata", {})
+                      name, uid = meta.get("name", "?"), meta.get("uid", "?")
+                      css = p.get("status", {}).get("containerStatuses", [])
+                      restarts = sum(c.get("restartCount", 0) for c in css)
+                      running_since = next(
+                          (c.get("state", {}).get("running", {}).get(
+                              "startedAt") for c in css
+                           if c.get("state", {}).get("running")), None)
+                      lasts = [
+                          (c.get("name"),
+                           c.get("lastState", {}).get("terminated", {}))
+                          for c in css
+                          if c.get("lastState", {}).get("terminated")]
+                      prev = stored.get(uid, {})
+                      state[uid] = {"name": name, "restarts": restarts,
+                                    "running_since": running_since}
+                      if uid not in stored and restarts == 0 and not lasts:
+                          continue  # first sight of a fresh pod, no history
+                      if baseline:
+                          continue  # first run ever: record, don't page
+                      if uid not in stored:
+                          alerts.append(
+                              f"pod REPLACED: {name} (new uid "
+                              f"{uid[:8]}…, restarts={restarts}; "
+                              "deploy/eviction — Gate-1 clock reset)")
+                      elif restarts > prev.get("restarts", 0):
+                          detail = "; ".join(
+                              f"{cn} exit={t.get('exitCode')} "
+                              f"reason={t.get('reason')} "
+                              f"at={t.get('finishedAt')}"
+                              for cn, t in lasts) or "no lastState"
+                          alerts.append(
+                              f"container RESTART: {name} "
+                              f"{prev.get('restarts', 0)}→{restarts} "
+                              f"({detail})")
+                      for cn, t in lasts:
+                          if (t.get("reason") == "OOMKilled"
+                                  and prev.get("oom_reported") !=
+                                  t.get("finishedAt")):
+                              alerts.append(
+                                  f"OOMKILL: {name}/{cn} "
+                                  f"at={t.get('finishedAt')}")
+                              state[uid]["oom_reported"] = t.get(
+                                  "finishedAt")
+
+                  if alerts:
+                      ev_lines = []
+                      for p in engine:
+                          pname = p.get("metadata", {}).get("name", "")
+                          try:
+                              ev = k8s_get(
+                                  "/api/v1/namespaces/{ns}/events"
+                                  f"?fieldSelector=involvedObject.name"
+                                  f"%3D{pname}&limit=20").get("items", [])
+                          except Exception as e:
+                              ev_lines.append(f"{pname}: events unreadable "
+                                              f"({e})")
+                              continue
+                          ev.sort(key=lambda e: e.get("lastTimestamp", ""))
+                          for e in ev[-5:]:
+                              ev_lines.append(
+                                  f"{pname}: {e.get('reason')}: "
+                                  f"{str(e.get('message'))[:160]}")
+                      msg = ("POLYMARKET FORENSICS: "
+                             + " | ".join(alerts)
+                             + (" || events: " + " / ".join(ev_lines)
+                                if ev_lines else ""))
+                      print("forensics:", msg)
+                      tok, chat = (os.environ.get("TELEGRAM_BOT_TOKEN") or "",
+                                   os.environ.get("TELEGRAM_CHAT_ID") or "")
+                      if tok and chat:
+                          try:
+                              req = urllib.request.Request(
+                                  f"https://api.telegram.org/bot{tok}"
+                                  "/sendMessage",
+                                  data=json.dumps(
+                                      {"chat_id": chat,
+                                       "text": msg}).encode(),
+                                  headers={"Content-Type":
+                                             "application/json"})
+                              urllib.request.urlopen(req, timeout=20)
+                              print("forensics: telegram sent")
+                          except Exception as e:
+                              print(f"forensics: telegram failed: {e}")
+                      else:
+                          print("forensics: no telegram secret, log-only")
+                      # Persist *before* exiting 1 so the next run dedupes.
+                      try:
+                          cm = k8s_get("/api/v1/namespaces/{ns}/configmaps/"
+                                       + STATE_CM)
+                          cm["data"]["state.json"] = json.dumps(state)
+                          api("PUT", "/api/v1/namespaces/{ns}/configmaps/"
+                              + STATE_CM, cm)
+                      except Exception as e:
+                          print(f"forensics: state write failed: {e}")
+                      raise SystemExit(1)
+
+                  pairs = [(s["name"], s["restarts"])
+                         for s in state.values()]
+                  if baseline:
+                      print(f"forensics: baseline recorded "
+                            f"({len(engine)} engine pod(s), "
+                            f"restarts={pairs}); future changes will alert")
+                  else:
+                      print(f"forensics: ok ({len(engine)} engine pod(s), "
+                            f"restarts={pairs})")
+                  try:
+                      cm = k8s_get("/api/v1/namespaces/{ns}/configmaps/"
+                                   + STATE_CM)
+                      if cm["data"].get("state.json") != json.dumps(state):
+                          cm["data"]["state.json"] = json.dumps(state)
+                          api("PUT", "/api/v1/namespaces/{ns}/configmaps/"
+                              + STATE_CM, cm)
+                  except Exception as e:
+                      print(f"forensics: state write failed: {e}")

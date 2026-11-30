@@ -1,0 +1,148 @@
+# ===== 8nite/trading monorepo — unified ignore =====
+# Rule: code + memory + small ledgers + examples IN;
+#        secrets, datasets, build outputs, runtime state OUT.
+# Per-tree .gitignore files still apply on top of this.
+
+# --- Node / Next.js ---
+node_modules/
+**/node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+
+# --- Python ---
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.venv
+.venv/
+venv
+venv/
+**/venv
+**/.venv
+**/venv/
+.pytest_cache/
+**/.pytest_cache/
+*.egg-info/
+
+# --- Secrets: NEVER commit (rotate immediately if leaked) ---
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+**/.env.bak*
+.secrets/
+**/.secrets/
+*.pem
+*.key
+*.p12
+*password*
+*privatekey*
+*.secret
+**/k8s/secret.yml
+**/k8s/secret.yaml
+**/k8s/*secret*.yml
+**/k8s/*secret*.yaml
+!**/k8s/*secret*.example.yml
+!**/k8s/*secret*.example.yaml
+**/keys.json
+credentials.json
+**/service-account*.json
+auth.json
+kubeconfig
+*.kubeconfig
+.aws/
+.docker/config.json
+.npmrc
+.pypirc
+.envrc
+*.jks
+*.keystore
+*.ovpn
+.wallet-privatekey
+.polymarket_*
+.*secret*
+.*password*
+.*privatekey*
+.opencode-*
+
+# --- Datasets / models / databases (regenerable or machine-local) ---
+*.csv
+!upstream/signal-algo-trade/backtest-ledger.csv
+*.bak
+*.log
+*.db
+*.sqlite*
+*.parquet
+*.joblib
+*.onnx
+*.pkl
+*.pickle
+*.h5
+*.ckpt
+*.pt
+*.bin
+data/
+**/data/
+.mongodata/
+**/.mongodata/
+import/
+**/import/
+uploads/
+**/uploads/
+prediction_memory/
+**/prediction_memory/
+zep_local/
+**/zep_local/
+
+# --- Runtime / logs / caches ---
+logs/
+**/logs/
+output/
+**/output/
+*.pid
+system_status.json
+tmp*/
+**/tmp_*
+worker-heartbeats/
+**/worker-heartbeats/
+
+# --- Knowledge-graph build outputs (regenerable via /graphify) ---
+graphify-out/
+**/graphify-out/
+.graphify*
+**/.graphify*
+memory/.last-graphify
+**/memory/.last-graphify
+
+# --- Scratch / backtest artifacts / broker statements (local only) ---
+scratch/
+artifacts/
+.jspace/
+DetailedStatement*
+follower_equity_review.html
+follower_rebuilt_*.csv
+
+# --- Compiled binaries (rebuild from source) ---
+upstream/signal-algo-trade/signal-api/signal-api
+upstream/signal-algo-trade/signal-api/tmp_signal_api
+
+# --- Local agent/tool state ---
+.opencode/
+**/.opencode/
+.gemini/
+**/.gemini/
+upstream/work-assistance/.claude/
+
+# --- OS / editor ---
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/

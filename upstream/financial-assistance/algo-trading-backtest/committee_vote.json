@@ -1,0 +1,15 @@
+{
+  "agents": {
+    "Buffett": {"vote": "HOLD", "confidence": 0.55, "reasoning": "Deep government moat via Gotham/Foundry is real but PE, beta, and profitability are all unavailable, making price-versus-intrinsic-value impossible to judge."},
+    "Graham": {"vote": "SELL", "confidence": 0.70, "reasoning": "Margin of safety cannot be calculated with PE, book value, and profitability all N/A, violating every deep-value precondition."},
+    "Bridgewater": {"vote": "SELL", "confidence": 0.65, "reasoning": "Stagflation regime score -0.30 with 4.3% CPI and flat yield curve is hostile to technology equities regardless of individual moat quality."},
+    "Citadel": {"vote": "HOLD", "confidence": 0.75, "reasoning": "Zero technical signal with all indicators unavailable and earnings in 24 days provides no entry timing justification."},
+    "Renaissance": {"vote": "HOLD", "confidence": 0.70, "reasoning": "Signal score of 0.40 with all factor inputs N/A and no matching arXiv factor research means the trade is indistinguishable from noise."}
+  },
+  "overall_risk_flags": [
+    "STAGFLATION macro regime (-0.30 score) hostile to technology equities",
+    "All fundamental and technical inputs are N/A (PE, RSI, EMA, MACD, Beta, PEG) — data insufficiency",
+    "Earnings catalyst in 24 days with zero directional positioning signal",
+    "Signal score 0.40/1.0 well below actionable threshold with no validating inputs"
+  ]
+}

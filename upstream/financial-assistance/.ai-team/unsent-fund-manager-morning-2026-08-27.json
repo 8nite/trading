@@ -1,0 +1,232 @@
+{
+  "system": "fund-manager",
+  "phase": "morning",
+  "date": "2026-08-27",
+  "generated_at": "2026-08-27T12:13:12.291314Z",
+  "status": "error",
+  "behavior_status": "broken",
+  "headline": "Morning broken: Mongo outage \u2014 CB/sleeves/metrics failed, brief stale",
+  "summary": [
+    "Mongo ReplicaSetNoPrimary since 08:00 EDT \u2014 CB check and sleeves both timed out (exit 124), metrics flush failed, attribution missing",
+    "Macro brief sent to Telegram but stale (Core PCE 2026-08-26 08:30 ET, 23.5h ago) with event-cache write failed; fallback DD 1.89% VIX 15.0 unverified",
+    "No sleeve attribution today (baseline 12 positions stable); Mongo==Alpaca sync unverifiable, dashboard detectors all unreachable",
+    "0 signals/0 orders expected pre-main; calibration off, no thresholds touched; infrastructure restore needed before 13:00 main",
+    "All dashboard prechecks unreachable and Mongo writes failed \u2014 manual investigation required"
+  ],
+  "metrics": {
+    "phase_exit": 0,
+    "cron_start": "2026-08-27T08:00:01-04:00",
+    "cron_end": "2026-08-27T08:02:54-04:00",
+    "cron_duration_seconds": 173,
+    "drawdown_pct": 1.89,
+    "vix": 15.0,
+    "macro_events_24h": 1,
+    "macro_event": "Core PCE m/m 2026-08-26 08:30 ET (23.5h ago, stale)",
+    "macro_brief_sent": 1,
+    "cb_readable": 0,
+    "sleeves_loaded": 0,
+    "metrics_flush_ok": 0,
+    "mongo_reachable": 0,
+    "dashboard_reachable": 0,
+    "alerts_fired": 0,
+    "positions_open_verified": "unknown (Mongo down)",
+    "calibration_mode": "off"
+  },
+  "decisions": [
+    "Wrapper exit=0 but 3 subsystems failed non-fatally (cbstatus exit 124, sleeves exit 124, metrics index/flush failed) \u2014 phase degraded",
+    "Macro brief generated with fallback DD 1.89% VIX 15.0 and sent to Telegram @08:01:47 EDT despite event-cache write failure",
+    "Alert rules: No alerts fired on degraded equity-history (check_zero_signal_alerts failed with Mongo timeout)",
+    "Metrics flush: initial flush_metrics failed (index create + write timeout), final log says Flushed but snapshot unverifiable while Mongo down",
+    "No trading actions \u2014 morning read-only invariant (0 signals/0 orders/0 LLM calls expected pre-main); no config changes"
+  ],
+  "memory_path": "/home/herbert/financial-assistance/memory/ai-team/2026-08-27-morning.md",
+  "errors": [
+    "MongoDB unreachable: mongodb-0.nexvision.cc:27017 timed out 10s \u2014 ReplicaSetNoPrimary (TopologyDescription, ServerSelectionTimeoutError) \u2014 affects CB, sleeves, event-cache, equity history, metrics",
+    "CB state unreadable: get_state mongo read failed (exit 124) \u2014 fallback DD 1.89% not CB-store verified",
+    "Sleeves attribution failed: [sleeves] Failed exit 124 after 30s \u2014 no per-sleeve P&L emitted (baseline 12 positions missing)",
+    "Event cache write failed: mongodb timed out after macro brief (stale PCE 23.5h ago reused)",
+    "Equity history from snapshots failed (cbstatus + alerts + metrics) \u2014 drawdown/metrics not durable",
+    "Metrics flush failed: metrics index create + flush_metrics timed out 10s (Flush failed, then ambiguous Flushed)",
+    "Dashboard detector plane down: all precheck JSONs health/quality/actions/approvals/executions/exposure/market = {\"error\":\"unreachable\"}",
+    "Mongo==Alpaca sync unverifiable (Mongo down); algo-trading.log tail contains only backtest smoke (run 20230519), no live runs today"
+  ],
+  "health_checks": [
+    {
+      "id": "fm.morning.phase-exit",
+      "name": "Morning phase exit code",
+      "expected": "exit=0 (morning-phase.log 0 bytes by design)",
+      "actual": "exit=0; morning-phase.log 0 bytes; fundmanager-cron.log 08:00:01\u201308:02:54 (173s, 5x baseline) with 3 sub-steps failed",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.cb-clear",
+      "name": "Circuit breaker clear",
+      "expected": "no trip/halt/kill; drawdown < 5% warn; state readable",
+      "actual": "Mongo read failed ReplicaSetNoPrimary timeout 10s exit 124; fallback DD 1.89% VIX 15.0 in brief but CB store unreadable",
+      "status": "fail",
+      "severity": "critical",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.macro-brief",
+      "name": "Pre-market macro brief",
+      "expected": "brief + events next 24h + Telegram send",
+      "actual": "Brief sent @08:01:47 but stale: 1 event PCE 2026-08-26 08:30 ET (23.5h ago), event cache write failed, no upcoming events",
+      "status": "warn",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "fm.morning.sleeves-loaded",
+      "name": "Sleeves loaded / attribution",
+      "expected": "per-sleeve P&L attribution present",
+      "actual": "Failed exit 124 after 30s Mongo timeout; 0 attribution lines (baseline 12 pos missing)",
+      "status": "fail",
+      "severity": "critical",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.alerts",
+      "name": "Alert rules",
+      "expected": "checks run; valid alert firing",
+      "actual": "check_zero_signal_alerts + equity history failed (Mongo timeout); logged No alerts fired on degraded data",
+      "status": "warn",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.metrics-flush",
+      "name": "Morning metrics flushed to Mongo",
+      "expected": "metrics_snapshots row this morning",
+      "actual": "flush_metrics + index create failed (timeout 10s, Flush failed); subsequent Flushed line unverifiable while Mongo down",
+      "status": "fail",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.mongo-connectivity",
+      "name": "MongoDB connectivity",
+      "expected": "reachable (ReplicaSet primary)",
+      "actual": "ServerSelectionTimeoutError: No replica set members found yet Timeout 8\u201310s mongodb-0.nexvision.cc:27017",
+      "status": "fail",
+      "severity": "critical",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm.morning.dashboard-precheck",
+      "name": "Dashboard detector plane",
+      "expected": "health/quality/actions reachable",
+      "actual": "All 7 precheck JSONs = {\"error\":\"unreachable\"} at 08:03\u201308:05 UTC",
+      "status": "fail",
+      "severity": "warning",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "fm.morning.alpaca-sync",
+      "name": "Mongo positions == Alpaca positions",
+      "expected": "qty-equal OPEN positions verifiable",
+      "actual": "Cannot verify \u2014 Mongo positions unreadable; Alpaca not independently polled to avoid split-brain",
+      "status": "warn",
+      "severity": "warning",
+      "source": "ai-audit"
+    }
+  ],
+  "anomalies": [
+    "Mongo ReplicaSetNoPrimary 08:00:01\u201308:02:54 (5 consecutive 10s timeouts: cbstatus, sleeves, event cache, alerts, metrics) vs baseline reachable every morning since 08-18",
+    "Sleeve attribution 0 lines today vs baseline 12 positions (Momentum 4/Value 3/Untagged 5, $67.5k) stable 3 days \u2014 outage gap not close",
+    "Macro brief stale: PCE 2026-08-26 08:30 ET 23.5h ago vs yesterday 0.5h-away live PCE; no upcoming high-impact events surfaced",
+    "Fallback DD 1.89% vs prior CB-store 1.42% (+0.47pp, +33%) and vs 14d 0.06\u20131.42% band \u2014 not CB-verified, computed on failed equity-history path",
+    "Cron runtime 173s vs baseline ~32s (08-26) \u2014 5x slower from sequential timeouts",
+    "Dashboard quality/health from reachable (overall=down due to MT4/Social) to fully unreachable \u2014 distinct detector blackout"
+  ],
+  "fix_attempts": [
+    {
+      "id": "fm.idempotency-cleanup",
+      "trigger": "duplicate order attempts (same idempotency key)",
+      "risk_level": "safe",
+      "action": "dedupe in DB, log resolution (allowlist safe)",
+      "status": "skipped",
+      "before_state": "Mongo unreachable \u2014 cannot scan orders; 0 orders expected pre-main",
+      "rollback_cmd": "",
+      "verification": "no dupes next run after Mongo restores",
+      "applied_at": "",
+      "error": "Mongo ReplicaSetNoPrimary \u2014 deferred"
+    },
+    {
+      "id": "fm.resync-positions",
+      "trigger": "Mongo positions != Alpaca (drift)",
+      "risk_level": "safe",
+      "action": "re-pull Alpaca positions \u2192 update Mongo positions collection",
+      "status": "skipped",
+      "before_state": "Mongo unreachable \u2014 cannot compare; Alpaca not polled to avoid split-brain write",
+      "rollback_cmd": "",
+      "verification": "equality check passes after restore",
+      "applied_at": "",
+      "error": "Mongo down \u2014 resync would fail on write"
+    },
+    {
+      "id": "fm.router-failover",
+      "trigger": "primary LLM provider failing (llm_calls log)",
+      "risk_level": "safe",
+      "action": "switch router to fallback provider via llm_router",
+      "status": "skipped",
+      "before_state": "0 LLM calls today, 0 failures prior day; DEBATE_LLM_API_KEY empty, single provider opencode-go/deepseek-v4-flash",
+      "rollback_cmd": "",
+      "verification": "next debate call succeeds after fallback configured",
+      "applied_at": "",
+      "error": "No failure signal; needs manual_only approval for fallback"
+    },
+    {
+      "id": "fm.cb-reset",
+      "trigger": "circuit breaker tripped but no tail-risk evidence (false trip)",
+      "risk_level": "risky",
+      "action": "reset circuit_breaker_state to active + log rationale",
+      "status": "skipped",
+      "before_state": "CB state unreadable (timeout) \u2014 last known last_action=ok @2026-08-26 1.42%; no black-swan scan this morning",
+      "rollback_cmd": "mongosh --eval 'db.circuit_breaker_state.updateOne({},{$set:{manual_kill:false}})'",
+      "verification": "CB shows active, next scan clean",
+      "applied_at": "",
+      "error": "Cannot verify trip vs outage \u2014 unsafe to reset without read; blast-radius cap untouched (0/3)"
+    }
+  ],
+  "pending_approvals": [
+    {
+      "id": "fm.appr-mongo-outage-20260827",
+      "system": "fund-manager",
+      "reason": "Mongo ReplicaSetNoPrimary mongodb-0.nexvision.cc:27017 since 08:00 EDT \u2014 CB/sleeves/metrics/event-cache/positions all timed out (10s) and dashboard detectors unreachable",
+      "proposed_action": "Investigate ReplicaSet (mongod primary election, network/DNS, auth), restore primary, then re-run cbstatus + sleeves + metrics flush and verify 12/12 positions sync and metrics_snapshots row for 2026-08-27",
+      "impact": "Morning data plane down \u2014 no attribution, no CB-store verify, no durable metrics; main (13:00) debate/signal pipeline will fail if not restored",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-28T12:13:12.291349Z"
+    },
+    {
+      "id": "fm.appr-googl-order-cleanup-20260827",
+      "system": "fund-manager",
+      "reason": "GOOGL GTC TP SELL @ $654.38 (mkt ~$347) continues to block trail-stop exit path (day 9 carry, system-review #1) \u2014 5 open GTC TP orders (OPXS/INGR/IDR/ALSN/GOOGL)",
+      "proposed_action": "Cancel/replace GOOGL TP bracket vs trail-stop conflict after confirming thesis health and open-order audit",
+      "impact": "Frees exit path for GOOGL; touches live open orders \u2014 requires human review",
+      "risk_level": "risky",
+      "expires_at": "2026-08-28T12:13:12.291349Z"
+    },
+    {
+      "id": "fm.appr-exposure-shares-20260827",
+      "system": "fund-manager",
+      "reason": "Dashboard exposure rollup returns 0/12 for Fund Manager \u2014 projection reads shares vs Mongo qty (12th day)",
+      "proposed_action": "Fix aggregation pipeline projection shares\u2192qty and redeploy dashboard",
+      "impact": "Dashboard exposure panel will show correct 12-position count; read-only dashboard change",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-28T12:13:12.291349Z"
+    },
+    {
+      "id": "fm.appr-llm-fallback-20260827",
+      "system": "fund-manager",
+      "reason": "LLM router single-provider (opencode-go/deepseek-v4-flash), DEBATE_PREFER_API=false, DEBATE_LLM_API_KEY empty \u2014 no fallback, no real cost-cap enforcement despite LLM_DAILY_COST_CAP_USD=10.0",
+      "proposed_action": "Configure fallback provider (e.g. Moonshot Kimi) and verify cap enforcement + router failover path",
+      "impact": "Debate pipeline gains fallback; cost cap becomes enforceable",
+      "risk_level": "manual_only",
+      "expires_at": "2026-08-28T12:13:12.291349Z"
+    }
+  ]
+}

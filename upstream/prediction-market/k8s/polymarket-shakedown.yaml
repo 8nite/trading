@@ -1,0 +1,82 @@
+# Gate-3 live-venue shakedown Job (5-share, sig-3, deposit-wallet funder).
+#
+# STAGED ONLY — DO NOT APPLY until ALL of these hold:
+#   1. Runbook step 3 DONE (wallet funded ~200 pUSD + trading approvals).
+#   2. Runbook step 4 DONE (secret holds sig-3 creds with funder=<wallet>;
+#      the CURRENT secret is EOA-bound and this Job would FAIL against it).
+#   3. Operator gives the explicit "creds live" word.
+#
+# Money-moving by design (worst case ~$2 + fee/gas). backoffLimit 0:
+# never retry blindly — operator reviews the log, then decides.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polymarket-shakedown-5share
+  namespace: trading
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: key-copy
+          image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+          imagePullPolicy: Always
+          securityContext:
+            runAsUser: 0
+          command: ["sh", "-c", "cp /secrets-src/keys.json /secrets-live/keys.json && chown 1000:1000 /secrets-live/keys.json && chmod 600 /secrets-live/keys.json && ls -l /secrets-live/keys.json"]
+          volumeMounts:
+            - name: live-keys-src
+              mountPath: /secrets-src
+              readOnly: true
+            - name: live-keys
+              mountPath: /secrets-live
+      containers:
+        - name: shakedown
+          image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+          imagePullPolicy: Always
+          command: ["python", "scripts/pilot_shakedown.py"]
+          env:
+            - name: HTTP_PROXY
+              value: "http://18.166.252.24:8888"
+            - name: HTTPS_PROXY
+              value: "http://18.166.252.24:8888"
+            - name: NO_PROXY
+              value: "localhost,127.0.0.1,.cluster.local,.trading.svc,10.0.0.0/8,polymarket"
+            - name: ENGINE_LIVE_TRADING_ENABLED
+              value: "1"
+            - name: ENGINE_LIVE_KEY_PATH
+              value: "/secrets/live/keys.json"
+            - name: SHAKEDOWN_MAX_ATTEMPTS
+              value: "5"
+            - name: PYTHONPATH
+              value: "/app"
+          volumeMounts:
+            - name: live-keys
+              mountPath: /secrets/live
+              readOnly: true
+            - name: engine-data
+              mountPath: /app/data
+              readOnly: true
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+      volumes:
+        - name: engine-data
+          persistentVolumeClaim:
+            claimName: polymarket-data
+            readOnly: true
+        - name: live-keys-src
+          secret:
+            secretName: polymarket-live-keys
+            defaultMode: 0600
+        - name: live-keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

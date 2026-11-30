@@ -1,0 +1,86 @@
+# Prometheus: single replica, 7d / 4GB retention guard for slow Vultr disk.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 8Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        fsGroup: 65534
+        runAsUser: 65534
+        runAsNonRoot: true
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v3.7.0
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=7d
+        - --storage.tsdb.retention.size=4GB
+        - --web.enable-lifecycle
+        - --web.console.libraries=/usr/share/prometheus/console_libraries
+        - --web.console.templates=/usr/share/prometheus/consoles
+        ports:
+        - containerPort: 9090
+          name: web
+        resources:
+          requests: {cpu: 250m, memory: 512Mi}
+          limits: {cpu: "1", memory: 2Gi}
+        livenessProbe:
+          httpGet: {path: /-/healthy, port: 9090}
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+        readinessProbe:
+          httpGet: {path: /-/ready, port: 9090}
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 10
+        volumeMounts:
+        - {mountPath: /etc/prometheus, name: config}
+        - {mountPath: /etc/prometheus/rules, name: rules}
+        - {mountPath: /prometheus, name: data}
+      volumes:
+      - configMap: {name: prometheus-config}
+        name: config
+      - configMap: {name: prometheus-rules}
+        name: rules
+      - persistentVolumeClaim: {claimName: prometheus-data}
+        name: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  selector:
+    app: prometheus
+  ports:
+  - name: web
+    port: 9090
+    targetPort: 9090

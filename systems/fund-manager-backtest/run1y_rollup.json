@@ -1,0 +1,14 @@
+{
+  "window": "2023-07-09..2024-07-09",
+  "days": 252,
+  "return_pct": 18.54,
+  "spy_return_pct": 26.42,
+  "sharpe": 2.36,
+  "sortino": 4.23,
+  "max_dd_pct": 2.94,
+  "buy_days": 108,
+  "orders": 26,
+  "llm_calls": 192,
+  "final_equity": 118544.96,
+  "final_positions": 6
+}

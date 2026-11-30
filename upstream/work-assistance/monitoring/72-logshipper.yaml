@@ -1,0 +1,213 @@
+# logshipper: poll-based pod-log shipper → Loki. No inotify (blocked on this node).
+# Every 10s it reads new bytes from /var/log/pods/*/*/*.log (CRI format),
+# parses namespace/pod/container from the path, and pushes to Loki (7d).
+# Positions persist on a 1Gi PVC so restarts don't resend the world.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: logshipper-data
+  namespace: monitoring
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: logshipper
+  namespace: monitoring
+data:
+  ship.py: |
+    import glob, json, os, time, urllib.request
+
+    LOGDIR = "/var/log/pods"
+    POSFILE = "/data/positions.json"
+    LOKI = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+    INTERVAL = 10
+    MAX_BYTES_PER_FILE = 2 * 1024 * 1024  # burst guard per cycle
+
+    def load_pos():
+        try:
+            return json.load(open(POSFILE))
+        except Exception:
+            return {}
+
+    def save_pos(pos):
+        tmp = POSFILE + ".tmp"
+        json.dump(pos, open(tmp, "w"))
+        os.replace(tmp, POSFILE)
+
+    def to_nanos(ts):
+        # "2026-10-16T02:31:00.123456789Z" -> nanos string
+        try:
+            if ts.endswith("Z"):
+                ts = ts[:-1] + "+00:00"
+            return str(int(__import__("datetime").datetime.fromisoformat(ts).timestamp() * 1e9))
+        except Exception:
+            return str(time.time_ns())
+
+    def push(streams):
+        # chunked + retried: one giant POST gets 500s from Loki and loses all lines
+        items = [(s["stream"], v) for s in streams for v in [s["values"]] for _ in [0]]
+        flat = []
+        for stream, vals in items:
+            for v in vals:
+                flat.append((stream, v))
+        batch, size = [], 0
+        def send(b):
+            body = {}
+            by_stream = {}
+            for stream, v in b:
+                by_stream.setdefault(json.dumps(stream, sort_keys=True), (stream, []))[1].append(v)
+            payload = {"streams": [{"stream": s, "values": vs} for s, vs in by_stream.values()]}
+            raw = json.dumps(payload).encode()
+            for attempt in range(4):
+                try:
+                    req = urllib.request.Request(LOKI, data=raw,
+                                                 headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        r.read()
+                    return True
+                except Exception as e:
+                    print("logshipper: push attempt %d failed: %s" % (attempt, e), flush=True)
+                    time.sleep(5 * (attempt + 1))
+            return False
+        sent, lost = 0, 0
+        for stream, v in flat:
+            batch.append((stream, v))
+            size += len(v[1])
+            if len(batch) >= 1000 or size >= 800 * 1024:
+                if send(batch):
+                    sent += len(batch)
+                else:
+                    lost += len(batch)
+                batch, size = [], 0
+        if batch:
+            if send(batch):
+                sent += len(batch)
+            else:
+                lost += len(batch)
+        return sent, lost
+
+    os.makedirs("/data", exist_ok=True)
+    pos = load_pos()
+    partial = {}  # path -> buffered partial-line text
+    print("logshipper: starting, %d known files" % len(pos), flush=True)
+    while True:
+        t0 = time.time()
+        streams = {}  # (ns,pod,ctr) -> [[nanos,msg]]
+        try:
+            paths = glob.glob(LOGDIR + "/*/*/*.log")
+        except Exception as e:
+            print("logshipper: glob failed: %s" % e, flush=True)
+            paths = []
+        for path in sorted(paths):
+            try:
+                parts = path.split("/")
+                poddir, container = parts[-3], parts[-2]
+                ns, pod = poddir.split("_")[:2]
+                st = os.stat(path)
+                key = "%d:%d" % (st.st_dev, st.st_ino)
+                off = pos.get(path, {}).get("off", 0) if pos.get(path, {}).get("key") == key else 0
+                if st.st_size < off:
+                    off = 0  # rotated/truncated
+                if st.st_size == off:
+                    pos[path] = {"key": key, "off": off}
+                    continue
+                if st.st_size - off > MAX_BYTES_PER_FILE:
+                    print("logshipper: trunc-skip %d bytes at %s" % (st.st_size - off, path), flush=True)
+                    pos[path] = {"key": key, "off": st.st_size}
+                    partial.pop(path, None)
+                    continue
+                with open(path, "rb") as f:
+                    f.seek(off)
+                    chunk = f.read().decode("utf-8", "replace")
+                    off = f.tell()
+                pos[path] = {"key": key, "off": off}
+                buf = partial.pop(path, "") + chunk
+                lines = buf.split("\n")
+                partial[path] = lines.pop()  # last (possibly incomplete) fragment
+                for line in lines:
+                    if not line.strip():
+                        continue
+                    segs = line.split(" ", 3)
+                    if len(segs) == 4:
+                        ts, _stream, flag, msg = segs
+                        nanos = to_nanos(ts)
+                        if flag == "P":
+                            partial[path] = partial.get(path, "") + msg
+                            continue
+                        if partial.get(path):
+                            msg = partial.pop(path) + msg
+                    else:
+                        nanos, msg = str(time.time_ns()), line
+                    streams.setdefault((ns, pod, container), []).append([nanos, msg])
+            except Exception as e:
+                print("logshipper: skip %s: %s" % (path, e), flush=True)
+        # drop stale entries for vanished files (cap growth)
+        if len(pos) > 5000:
+            pos = {p: v for p, v in pos.items() if os.path.exists(p)}
+        try:
+            save_pos(pos)
+        except Exception as e:
+            print("logshipper: pos save failed: %s" % e, flush=True)
+        if streams:
+            batch, n = [], 0
+            for (ns, pod, ctr), vals in streams.items():
+                batch.append({"stream": {"namespace": ns, "pod": pod,
+                                         "container": ctr, "job": ns + "/" + pod},
+                              "values": vals})
+                n += len(vals)
+            try:
+                sent, lost = push(batch)
+                print("logshipper: +%d lines %d streams%s" % (
+                    sent, len(batch), " (%d lost)" % lost if lost else ""), flush=True)
+            except Exception as e:
+                print("logshipper: push crashed: %s" % e, flush=True)
+        time.sleep(max(1, INTERVAL - (time.time() - t0)))
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: logshipper
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: logshipper
+  template:
+    metadata:
+      labels:
+        app: logshipper
+    spec:
+      securityContext:
+        runAsUser: 0
+      containers:
+      - name: shipper
+        image: python:3.12-slim
+        command: ["python3", "/scripts/ship.py"]
+        resources:
+          requests: {cpu: 25m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 256Mi}
+        livenessProbe:
+          exec:
+            command: ["python3", "-c", "import os,time; assert time.time()-os.path.getmtime('/data/positions.json')<120"]
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 5
+        volumeMounts:
+        - {mountPath: /scripts/ship.py, name: scripts, subPath: ship.py}
+        - {mountPath: /var/log/pods, name: pods, readOnly: true}
+        - {mountPath: /data, name: data}
+      volumes:
+      - configMap: {name: logshipper}
+        name: scripts
+      - hostPath: {path: /var/log/pods}
+        name: pods
+      - persistentVolumeClaim: {claimName: logshipper-data}
+        name: data
+      tolerations:
+      - operator: Exists

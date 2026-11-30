@@ -1,0 +1,224 @@
+//@version=6
+strategy('BTCUSD Trend-Filtered S&R Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ── Inputs ───────────────────────────────────────────────────────────────────
+var string GRP1 = 'Trend Filter'
+i_use_trend_filter = input.bool(true, 'Use EMA Trend Filter', group=GRP1)
+i_trend_ema = input.int(2000, 'EMA Length (bars)', group=GRP1, minval=200, maxval=5000, step=200,
+              tooltip='EMA on M1. 1440≈1 day | 2880≈2 days | 4320≈3 days. Longer = slower trend, fewer false flips.')
+
+var string GRP2 = 'Zone Detection (from signal-api baseline)'
+i_lookback = input.int(100, 'Lookback Bars (N)', group=GRP2, minval=50, maxval=2000)
+i_buckets  = input.int(100, 'Price Buckets', group=GRP2, minval=10, maxval=200)
+i_active_pct = input.float(40.0, 'Zone Active Threshold (%)', group=GRP2, minval=5.0, maxval=90.0, step=5.0)
+i_max_zone_w = input.int(7, 'Max Zone Width (buckets)', group=GRP2, minval=3, maxval=50)
+i_weak_min = input.int(5, 'Weak min bars', group=GRP2)
+i_medium_min = input.int(15, 'Medium min bars', group=GRP2)
+i_strong_min = input.int(50, 'Strong min bars', group=GRP2)
+i_major_min  = input.int(150, 'Major min bars', group=GRP2)
+
+var string GRP3 = 'Signals'
+i_min_signal = input.int(20, 'Min Zone Strength to Signal', group=GRP3, minval=1)
+i_confirm = input.bool(true, 'Require 1-bar Confirmation', group=GRP3)
+i_min_break_pct = input.float(0.15, 'Min Breakout Distance (%)', group=GRP3, minval=0.0, step=0.01)
+
+var string GRP4 = 'Risk & Direction'
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP4)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP4)
+i_min_tp_pct = input.float(0.50, 'Min TP Distance (%)', group=GRP4, minval=0.0, step=0.05)
+i_min_rr = input.float(1.5, 'Min Risk:Reward Multiplier', group=GRP4, minval=0.0, step=0.5)
+
+var string GRP5 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP5)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+trend_ema = ta.ema(close, i_trend_ema)
+trend_bull = not i_use_trend_filter or close > trend_ema
+trend_bear = not i_use_trend_filter or close < trend_ema
+
+plot(trend_ema, color=color.new(color.orange, 0), title='Trend EMA')
+
+// ── Zone Detection ────────────────────────────────────────────────────────────
+lo = ta.lowest(low, i_lookback)
+hi = ta.highest(high, i_lookback)
+rng = hi - lo
+bucket_sz = rng / i_buckets
+
+var float[] hist = array.new_float(200, 0.0)
+enough_bars = bar_index >= i_lookback and bucket_sz > 0.0
+
+if barstate.isconfirmed and enough_bars
+    array.fill(hist, 0.0)
+    for i = 0 to i_lookback - 1
+        b_lo = low[i]; b_hi = high[i]
+        b_start = math.max(0, int(math.floor((b_lo - lo) / bucket_sz)))
+        b_end = math.min(i_buckets - 1, int(math.floor((b_hi - lo) / bucket_sz)))
+        if b_end >= b_start
+            for b = b_start to b_end
+                if b >= 0 and b < 200
+                    array.set(hist, b, array.get(hist, b) + 1.0)
+
+var float[] zone_lo = array.new_float(0)
+var float[] zone_hi = array.new_float(0)
+var int[] zone_str = array.new_int(0)
+
+if barstate.isconfirmed and enough_bars
+    array.clear(zone_lo); array.clear(zone_hi); array.clear(zone_str)
+    max_visits = array.max(hist)
+    rel_floor = math.max(float(i_weak_min), max_visits * i_active_pct / 100.0)
+    in_zone = false; zone_start = 0; zone_visits = 0; gap_count = 0
+    for b = 0 to i_buckets - 1
+        visits = int(array.get(hist, b))
+        active = visits >= rel_floor
+        if in_zone and (b - zone_start) >= i_max_zone_w
+            array.push(zone_lo, lo + zone_start * bucket_sz)
+            array.push(zone_hi, lo + b * bucket_sz)
+            array.push(zone_str, zone_visits)
+            in_zone := false; gap_count := 0; zone_visits := 0
+        if active
+            if not in_zone
+                in_zone := true; zone_start := b; zone_visits := visits; gap_count := 0
+            else
+                zone_visits += visits; gap_count := 0
+        else
+            if in_zone
+                if gap_count < 0
+                    gap_count += 1; zone_visits += visits
+                else
+                    z_top = lo + math.max(zone_start + 1, b - gap_count) * bucket_sz
+                    array.push(zone_lo, lo + zone_start * bucket_sz)
+                    array.push(zone_hi, z_top)
+                    array.push(zone_str, zone_visits)
+                    in_zone := false; gap_count := 0; zone_visits := 0
+    if in_zone
+        array.push(zone_lo, lo + zone_start * bucket_sz)
+        array.push(zone_hi, math.min(hi, lo + i_buckets * bucket_sz))
+        array.push(zone_str, zone_visits)
+
+// ── Signal Detection ─────────────────────────────────────────────────────────
+var float pending_zlo = na
+var float pending_zhi = na
+var int pending_dir = 0
+var int pending_str = 0
+
+if barstate.isconfirmed and enough_bars
+    int n = array.size(zone_lo)
+    trigger_entry = false
+    trigger_dir = 0
+    trigger_zlo = float(na)
+    trigger_zhi = float(na)
+    trigger_str = 0
+
+    // Resolve pending
+    if pending_dir != 0 and not na(pending_zlo)
+        confirmed = pending_dir == 1 ? close > pending_zhi : close < pending_zlo
+        if confirmed
+            trigger_entry := true
+            trigger_dir := pending_dir
+            trigger_zlo := pending_zlo
+            trigger_zhi := pending_zhi
+            trigger_str := pending_str
+        else
+            if i_debug
+                log.warning('[TREND-FILTER] FAKEOUT pending {0}', str.tostring(pending_dir))
+        pending_zlo := na; pending_zhi := na; pending_dir := 0; pending_str := 0
+
+    // Detect new breakouts
+    if not trigger_entry and n > 0
+        for i = 0 to n - 1
+            zlo = array.get(zone_lo, i)
+            zhi = array.get(zone_hi, i)
+            zstr = array.get(zone_str, i)
+            if zstr < i_min_signal
+                continue
+
+            prev_inside = close[1] >= zlo and close[1] <= zhi
+            if not prev_inside
+                continue
+
+            break_above_pct = (close - zhi) / zhi * 100.0
+            break_below_pct = (zlo - close) / zlo * 100.0
+            min_break_ok_a = i_min_break_pct <= 0.0 or break_above_pct >= i_min_break_pct
+            min_break_ok_b = i_min_break_pct <= 0.0 or break_below_pct >= i_min_break_pct
+
+            broke_above = close > zhi and min_break_ok_a
+            broke_below = close < zlo and min_break_ok_b
+
+            if broke_above or broke_below
+                dir = broke_above ? 1 : -1
+
+                // TREND FILTER
+                if dir == 1 and not trend_bull
+                    continue
+                if dir == -1 and not trend_bear
+                    continue
+
+                if i_confirm
+                    pending_zlo := zlo; pending_zhi := zhi; pending_dir := dir; pending_str := zstr
+                    break
+                else
+                    trigger_entry := true
+                    trigger_dir := dir
+                    trigger_zlo := zlo
+                    trigger_zhi := zhi
+                    trigger_str := zstr
+                    break
+
+    // Execute trigger
+    if trigger_entry
+        dir = trigger_dir
+        zlo = trigger_zlo
+        zhi = trigger_zhi
+
+        tp = float(na)
+        sl = float(na)
+        if dir == 1
+            sl := zlo
+            best = float(na)
+            for j = 0 to n - 1
+                jlo = array.get(zone_lo, j)
+                jstr = array.get(zone_str, j)
+                if jstr >= i_min_signal and jlo > zhi and jlo > close
+                    if na(best) or jlo < best
+                        best := jlo
+            tp := best
+            if i_min_rr > 0.0
+                risk = close - sl
+                req_tp = close + (risk * i_min_rr)
+                if na(tp) or tp < req_tp
+                    tp := req_tp
+        else
+            sl := zhi
+            best = float(na)
+            for j = 0 to n - 1
+                jhi = array.get(zone_hi, j)
+                jstr = array.get(zone_str, j)
+                if jstr >= i_min_signal and jhi < zlo and jhi < close
+                    if na(best) or jhi > best
+                        best := jhi
+            tp := best
+            if i_min_rr > 0.0
+                risk = sl - close
+                req_tp = close - (risk * i_min_rr)
+                if na(tp) or tp > req_tp
+                    tp := req_tp
+
+        min_move = close * i_min_tp_pct / 100.0
+        tp_too_close = not na(tp) and math.abs(tp - close) < min_move
+        if tp_too_close
+            continue
+
+        if dir == 1 and i_trade_long
+            strategy.entry('Long', strategy.long)
+            strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+            label.new(bar_index, low, 'L', color=color.new(color.lime, 0), textcolor=color.white, size=size.tiny)
+        if dir == -1 and i_trade_short
+            strategy.entry('Short', strategy.short)
+            strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+            label.new(bar_index, high, 'S', color=color.new(color.red, 0), textcolor=color.white, size=size.tiny)

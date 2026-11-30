@@ -1,0 +1,91 @@
+//@version=6
+strategy('Opening Range Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.04,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=5000)
+
+// ── Inputs ───────────────────────────────────────────────────────────────────
+var string GRP1 = 'Opening Range'
+i_orb_minutes = input.int(60, 'OR Duration (minutes)', minval=5, maxval=240, step=5,
+               tooltip='First N minutes of the session define the opening range.')
+i_session_start = input.int(9, 'Session Start Hour (ET)', minval=0, maxval=23,
+               tooltip='Hour of the day (ET) when the session starts. 9 = 9:30 AM ET for US equities.')
+i_session_end   = input.int(16, 'Session End Hour (ET)', minval=0, maxval=23,
+               tooltip='Stop entering new trades after this hour. 16 = 4:00 PM ET.')
+
+var string GRP2 = 'Entry'
+i_use_long  = input.bool(true, 'Trade Longs', group=GRP2)
+i_use_short = input.bool(true, 'Trade Shorts', group=GRP2)
+i_entry_pct = input.float(0.05, 'Breakout Margin (%)', group=GRP2, minval=0.0, step=0.01,
+               tooltip='Price must exceed the OR boundary by this % to trigger. Filters wick breakouts.')
+
+var string GRP3 = 'Risk'
+i_sl_pct = input.float(0.10, 'Stop Loss (%)', group=GRP3, minval=0.05, step=0.05)
+i_tp_mult = input.float(2.0, 'TP (× SL distance)', group=GRP3, minval=1.0, step=0.5)
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP4)
+
+// ── Session Detection (ET) ───────────────────────────────────────────────────
+hour_et = hour
+session_started = hour_et >= i_session_start and hour_et < i_session_end
+
+// ── Opening Range (reset daily) ──────────────────────────────────────────────
+var float orb_high = na
+var float orb_low  = na
+var int orb_bar_count = 0
+var bool orb_set = false
+
+// Detect new session: first bar after session starts
+new_session = session_started and not session_started[1]
+
+if new_session
+    orb_high := high
+    orb_low  := low
+    orb_bar_count := 1
+    orb_set := false
+
+// Accumulate OR bars
+if orb_bar_count > 0 and orb_bar_count < i_orb_minutes and session_started
+    orb_high := math.max(orb_high, high)
+    orb_low  := math.min(orb_low, low)
+    orb_bar_count := orb_bar_count + 1
+
+// OR is set after N minutes
+if orb_bar_count >= i_orb_minutes and not orb_set
+    orb_set := true
+
+plot(orb_set ? orb_high : na, color=color.new(color.red, 0), title='OR High')
+plot(orb_set ? orb_low : na, color=color.new(color.green, 0), title='OR Low')
+
+// ── Signal Detection ─────────────────────────────────────────────────────────
+if orb_set and session_started and barstate.isconfirmed and strategy.position_size == 0
+    orb_range = orb_high - orb_low
+    if orb_range <= 0.0
+        continue
+
+    break_above_thresh = orb_high * (1.0 + i_entry_pct / 100.0)
+    break_below_thresh = orb_low  * (1.0 - i_entry_pct / 100.0)
+
+    if i_use_long and close > break_above_thresh
+        if i_debug
+            log.info('ORB LONG | close={0} orb_high={1} orb_low={2} range={3}',
+                     math.round(close, 2), math.round(orb_high, 2), math.round(orb_low, 2), math.round(orb_range, 2))
+        sl = orb_low
+        tp = close + (close - sl) * i_tp_mult
+        strategy.entry('Long', strategy.long)
+        strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+        label.new(bar_index, low, 'ORB L', color=color.new(color.lime, 0), textcolor=color.white, size=size.tiny)
+
+    if i_use_short and close < break_below_thresh
+        if i_debug
+            log.info('ORB SHORT | close={0} orb_high={1} orb_low={2} range={3}',
+                     math.round(close, 2), math.round(orb_high, 2), math.round(orb_low, 2), math.round(orb_range, 2))
+        sl = orb_high
+        tp = close - (sl - close) * i_tp_mult
+        strategy.entry('Short', strategy.short)
+        strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+        label.new(bar_index, high, 'ORB S', color=color.new(color.red, 0), textcolor=color.white, size=size.tiny)

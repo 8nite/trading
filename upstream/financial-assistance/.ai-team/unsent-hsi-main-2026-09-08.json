@@ -1,0 +1,95 @@
+{
+  "system": "hsi",
+  "phase": null,
+  "date": "2026-09-08",
+  "generated_at": "2026-09-08T08:36:30Z",
+  "status": "ok",
+  "behavior_status": "ok",
+  "headline": "HSI clean: 28/28 HOLD in band, explore PUT held, net -2 HKD",
+  "summary": [
+    "All 28 decision runs on time, every HOLD inside the no-trade band",
+    "No buy/sell signals from the main strategy; 27 no-edge skips as expected",
+    "Explore sleeve holds 1 PUT contract, down 6.3% but within limits",
+    "Day net -2 HKD (prior-day +13 realized, -15 unrealized)",
+    "No errors, no fixes needed, dashboard data flags are infra noise"
+  ],
+  "metrics": {
+    "decision_runs": 28,
+    "hold_share": 1.0,
+    "final_prob_min": 0.4927,
+    "final_prob_max": 0.5018,
+    "band_violations": 0,
+    "fired_unfilled": 0,
+    "skip_no_edge": 27,
+    "monitor_rows": 7,
+    "realized_hkd": 13,
+    "unrealized_hkd": -15,
+    "net_hkd": -2,
+    "open_positions": 1
+  },
+  "decisions": [
+    "s1_control HOLD on all 28 runs (final_prob 0.4927-0.5018, no-edge)",
+    "s5_explore forced PUT HK.HSI260918P25200000 x1 @239 (order 8302814) held; monitors all HOLD"
+  ],
+  "memory_path": "/home/herbert/financial-assistance/hsi/memory/ai-team/2026-09-08-main.md",
+  "errors": [],
+  "health_checks": [
+    {
+      "id": "hsi.decision-coverage",
+      "name": "Decision runs ~28, no missing hour",
+      "expected": "~28 runs across HKT market hours",
+      "actual": "28 runs, UTC hours 01-07 all x4",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.signal-completeness",
+      "name": "Decision rows carry full probs+weights",
+      "expected": "all decision rows complete",
+      "actual": "28/28 complete (11 signals, 10 weights)",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.no-trade-band",
+      "name": "HOLD final_prob in [0.45,0.55]",
+      "expected": "0 violations",
+      "actual": "0 violations, range 0.4927-0.5018",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "hsi.fired-filled",
+      "name": "Fired CALL/PUT produce fills",
+      "expected": "fills match fired",
+      "actual": "0 s1 fired; explore PUT position confirmed held",
+      "status": "pass",
+      "severity": "info",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "hsi.state-consistency",
+      "name": "State sidecars match journal",
+      "expected": "journal is truth, no orphans",
+      "actual": "orphans {}; sidecar fresh 07:45 UTC",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "hsi.log-health",
+      "name": "No errors today",
+      "expected": "0 error lines dated today, crons exit 0",
+      "actual": "0 today-dated errors; signal/monitor/pnl OK",
+      "status": "pass",
+      "severity": "info",
+      "source": "ai-audit"
+    }
+  ],
+  "anomalies": [],
+  "fix_attempts": [],
+  "pending_approvals": []
+}

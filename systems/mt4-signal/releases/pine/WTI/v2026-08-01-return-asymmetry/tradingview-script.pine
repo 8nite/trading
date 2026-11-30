@@ -1,0 +1,141 @@
+// WTI Return-Asymmetry Filter — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — counts extreme-tail days as a regime indicator
+// Commission: percent, 0.04% / Slippage: 0 / WTI at ~$68
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (return-asymmetry-effect-in-commodity-futures.py)
+//   Reference: SSRN #3918896. Reported Sharpe 0.239 (cross-sectional, 22 futures).
+//   Single-symbol port loses the ranking edge.
+//
+// ⚠ RESEARCH — WTI already occupied by SMA-210 trend (W1.1). Copy to signal-api/
+//   strategy/ to activate. Filter-only: overlay on another strategy.
+//
+// Return Asymmetry Filter — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: Commodities with more upside-tail days (positive return asymmetry)
+// underperform because those tails attract speculative buyers who overpay. In
+// single-symbol form, the filter blocks entries when the asset has been recently
+// "hot" (many up-tail days) and allows entries when it's been "boring" or "scary"
+// (fewer extreme-up days).
+//
+// COMPARED TO SKEWNESS (W3.3): this uses a simpler tail-day count. IE is the
+// difference: up_tails − down_tails. The skewness filter uses the 3rd-moment
+// formula. IE is computationally lighter and captures the same directional
+// asymmetry with less sensitivity to magnitude.
+//
+// SIGNAL RULES
+//   Indicator = IE = up_tails − down_tails over 260 bars (μ±2σ)
+//   Filter    = allow trade only if IE ≤ threshold (low up-tail ratio)
+//   Entry     = monthly evaluation + filter passes → long
+//   Exit      = next month if filter fails
+//
+// Current default config (canonical, no optimization applied)
+//   Lookback=260 bars | Threshold=0 | Sigma=2.0 | Monthly evaluation
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Return-Asymmetry Filter — WTI', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.04,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Filter'
+i_lookback     = input.int(260, 'Lookback (bars)',   minval=50, maxval=500, group=GRP1,
+                 tooltip='Historical window for counting tail days. 260 = paper default (≈1 year).')
+i_sigma_mult   = input.float(2.0, 'Sigma Multiplier', minval=1.0, maxval=3.0, step=0.5, group=GRP1,
+                 tooltip='μ±Nσ for tail definition. 2.0 = roughly 2.3% of days per tail under normality.')
+i_ie_threshold = input.int(0,    'IE Threshold',     minval=-20, maxval=20, group=GRP1,
+                 tooltip='Max IE for trade entry. 0 = trade when down-tails ≥ up-tails. Negative = stricter.')
+
+var string GRP2 = 'Direction'
+i_trade_long  = input.bool(true,  'Trade Longs',  group=GRP2)
+i_trade_short = input.bool(false, 'Trade Shorts', group=GRP2)
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+col_ok    = color.new(color.blue, 60)
+col_warn  = color.new(color.orange, 60)
+col_skip  = color.new(color.gray, 80)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  RETURN ASYMMETRY — count extreme tail days (IE)
+// ══════════════════════════════════════════════════════════════════════════════
+ret = ta.roc(close, 1)
+mu  = ta.sma(ret, i_lookback)
+sig = ta.stdev(ret, i_lookback)
+
+tail_up   = 0
+tail_down = 0
+if not na(mu) and sig > 0
+    for i = 0 to math.min(i_lookback - 1, bar_index)
+        r = ret[i]
+        if r > mu + i_sigma_mult * sig
+            tail_up += 1
+        if r < mu - i_sigma_mult * sig
+            tail_down += 1
+ie = tail_up - tail_down
+filter_pass = ie <= i_ie_threshold
+
+// Severity for coloring
+is_warning = ie > i_ie_threshold and ie <= i_ie_threshold + 3  // borderline
+is_blocked = ie > i_ie_threshold + 3                             // clearly unfavorable
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TRADE SIGNAL — monthly evaluation with asymmetry filter
+// ══════════════════════════════════════════════════════════════════════════════
+month_changed = month(time) != prev_month_track and not na(time)
+var int prev_month_track = 0
+if barstate.isconfirmed and month_changed
+    prev_month_track := month(time)
+
+if barstate.isconfirmed and month_changed and not na(ie)
+    pos_dir = int(math.sign(strategy.position_size))
+    status_col = filter_pass ? col_ok : (is_warning ? col_warn : col_skip)
+    ie_txt = 'IE=' + str.tostring(ie)
+
+    if filter_pass and i_trade_long
+        if pos_dir <= 0
+            strategy.entry('Long', strategy.long, comment='▲ Asym')
+            label.new(bar_index, low,
+                      '▲ ASYM\n' + ie_txt + '\nup=' + str.tostring(tail_up) + ' dn=' + str.tostring(tail_down),
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY LONG ▲ ASYM | IE={1} (up={2} dn={3}) | PASS',
+                         bar_index, ie, tail_up, tail_down)
+        else if i_debug
+            log.info('[{0}] HOLD LONG | IE={1} | PASS', bar_index, ie)
+    else
+        if pos_dir != 0
+            strategy.close('Long', comment='▼ Asym')
+            if i_debug
+                log.warning('[{0}] EXIT ▼ ASYM | IE={1} (up={2} dn={3}) | FAIL (threshold={4})',
+                            bar_index, ie, tail_up, tail_down, i_ie_threshold)
+        else if i_debug
+            log.info('[{0}] CASH — asymmetry fail | IE={1} threshold={2}', bar_index, ie, i_ie_threshold)
+
+    // Indicator bar marker
+    label.new(bar_index, na, ie_txt,
+              color=status_col, textcolor=color.white,
+              style=label.style_label_center, size=size.tiny)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log position closes
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

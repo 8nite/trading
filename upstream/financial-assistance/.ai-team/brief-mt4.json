@@ -1,0 +1,209 @@
+{
+  "system": "mt4",
+  "phase": "",
+  "date": "2026-11-20",
+  "generated_at": "2026-11-20T15:05:17.840858+00:00",
+  "status": "warning",
+  "behavior_status": "degraded",
+  "headline": "MT4 degraded: healthz timeout flake, DX OrderSend 130; exec strong",
+  "summary": [
+    "All 5 symbols signaled within 1 day; every ackable signal consumed with zero-latency acks.",
+    "Dashboard health probe timed out once but engine, bars, and EA heartbeat all live.",
+    "One DX H1 signal rejected by broker (invalid stops); needs human review of stop distance.",
+    "16 DX H1 signals expired unacked in 7d (known EA polls M1-only pattern, not a server miss).",
+    "Signal store at 18.8M near 20M guard; overnight compactor trim worked, watching."
+  ],
+  "metrics": {
+    "positions_total": 683,
+    "open_positions": 1,
+    "realized_today_usd": 54.67,
+    "closes_today": 8,
+    "ea_heartbeat_age_s": 13,
+    "ea_version": "3.17",
+    "balance": 5321.97,
+    "equity": 5346.33,
+    "store_lines": 52409,
+    "store_mb": 18.8,
+    "signals_expired_7d": 17,
+    "dx_missed_7d": 16,
+    "dup_pairs_50w": 3,
+    "pod_restarts": 0
+  },
+  "decisions": [
+    "behavior_status=degraded (warnings only, zero critical fails); no restart, no ConfigMap/pine change, no compaction",
+    "No risky fixes applied (0/3 cap): no starvation, WTI 15% WR above 10% disable floor, collector healthy, no Pine promotion pending",
+    "Single healthz timeout with healthy pod is explicitly NOT a mt4.restart-collector trigger; watch next run",
+    "New manual_only proposal: review USDINDEX H1 SL/TP distance vs broker stops-level after OrderSend 130"
+  ],
+  "memory_path": "/home/herbert/signal-algo-trade/memory/ai-team/2026-11-20-main.md",
+  "errors": [
+    "Dashboard detector: signal-api /healthz timeout after 8000ms at ~15:00Z, but same-minute monitor direct checks PASS (bars 15:00Z fresh, engine scans all 5) plus /consumers age 13s, exposure and market quotes served \u2014 dashboard fetch-path flake, engine healthy",
+    "Direct GET /api/mt4 from this host redirects to /login (dashboard auth required); brief uses precheck proxy data instead (standing gap, not a system fault)",
+    "Social snapshot 13h old (precheck warn); out of mt4 scope, noted only"
+  ],
+  "health_checks": [
+    {
+      "id": "mt4.signal-freshness",
+      "name": "No strategy starved >24h",
+      "expected": "every strategy produces signals in window; stale_symbols empty",
+      "actual": "latest/symbol all <=1 trading day (XAU/SPX/WTI M1 CONSUMED today; DX H1 EXPIRED today; BTC H1 11-19 = 1d normal cadence)",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.exec-ack-flow",
+      "name": "Signals acked without gaps",
+      "expected": "every signal acked; ack gaps >2h anomalous",
+      "actual": "5/5 ackable CONSUMED zero-latency 09:00 run; today's ackable all CONSUMED 10:00 run; poll found=false; BUT 17 expired-unexecuted/7d (DX 16, standing M1-only-poll pattern)",
+      "status": "warn",
+      "severity": "warning",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "mt4.source-reachable",
+      "name": "signal-api reachable",
+      "expected": "/healthz ok",
+      "actual": "dashboard /healthz timeout 8000ms; counter-evidence same minute: monitor direct PASS, /consumers age 13s FRESH, exposure+market served",
+      "status": "warn",
+      "severity": "warning",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "mt4.win-rate",
+      "name": "WR inside calibration band",
+      "expected": "rolling WR >=25% over 20 trades",
+      "actual": "standing: WTI 15% WR last 20, net -$386.34 (2026-11-19; below warning band, above 10% disable floor)",
+      "status": "warn",
+      "severity": "warning",
+      "source": "ai-audit"
+    },
+    {
+      "id": "mt4.open-price-zero",
+      "name": "No live open_price=0",
+      "expected": "0 records updated within 24h",
+      "actual": "no live flag; 230 rows grandfathered pre-v2.09 historical debt",
+      "status": "pass",
+      "severity": "info",
+      "source": "dashboard-detector"
+    },
+    {
+      "id": "mt4.circuit-breaker",
+      "name": "Circuit breaker not tripped",
+      "expected": "risk gate active",
+      "actual": "risk gate ACTIVE; DX risk_skipped=1 intermittent = position-cap design",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.bar-feed",
+      "name": "Bar feed fresh all 5",
+      "expected": "fresh M1 all symbols",
+      "actual": "M1 15:00Z all 5 ~1min; 3/5 flat synth-suspect (no MT4 ticks since Aug); WTI/SPX real variance",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.h1-aggregation",
+      "name": "H1 aggregation continuous",
+      "expected": "current closed hour all 5",
+      "actual": "H1 14:00Z all 5 current-hour, resolved holding",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.store-cap",
+      "name": "Store under 20MB guard",
+      "expected": "signals.jsonl < 20MB",
+      "actual": "52,409 lines / 18.8M (1.2M from guard); 04:00Z compactor trimmed 19.4M->17.4M, intraday regrowth normal",
+      "status": "warn",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.positions-reconcile",
+      "name": "Positions reconcile, no orphans",
+      "expected": "OPEN match acks",
+      "actual": "683 total; 1 OPEN BTC SHORT 250384539 (~21h +30.85) matches 11-19 ack; realized +54.67 on 8 closes",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    },
+    {
+      "id": "mt4.dup-publish",
+      "name": "No duplicate publishing",
+      "expected": "single publish per signal_time",
+      "actual": "3 DX H1 signal_time pairs in 50-window (11-20, 11-19, 11-17); all EXPIRED, duplicates suppressed by design",
+      "status": "warn",
+      "severity": "info",
+      "source": "ai-audit"
+    },
+    {
+      "id": "mt4.stops-distance",
+      "name": "Broker accepts signal stops",
+      "expected": "OrderSend succeeds on acked signals",
+      "actual": "DX SHORT H1 14:00Z OrderSend 130 invalid stops (entry 103.66 SL 103.9312 TP 103.3888); expect EXPIRE unacked",
+      "status": "warn",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "infra.no-unexpected-restarts",
+      "name": "Zero unexpected restarts 24h",
+      "expected": "0 restarts trading/algotrade except ~04:00Z recycle",
+      "actual": "signal-api restarts 0, started 04:00:20Z (expected recycle); compactors Completed",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    }
+  ],
+  "anomalies": [
+    "Dashboard /healthz timeout 8000ms vs all-direct-checks-healthy baseline (first such contradiction)",
+    "DX OrderSend 130 invalid-stops reject (SL +0.2712 / TP -0.2712 window too tight) vs normally-clean broker accepts",
+    "17 expired-unexecuted signals / 7d (USDINDEX 16) vs acked-or-consumed expectation (standing M1-only-poll pattern)",
+    "WTI 15% WR / -$386.34 last 20 vs >=25% warning band (standing, carried from 11-19)",
+    "Dup-publish 3 DX H1 pairs vs 0-dup clean window 11-19 midday",
+    "Store 18.8M (1.2M from 20MB guard) vs comfort baseline; overnight trim worked",
+    "Scan-vs-ingest divergence (BTC 60 / DX ~95 / SPX ~20 / XAU ~13 generated at scan, 0 published at ingest) vs clean pipeline baseline"
+  ],
+  "fix_attempts": [
+    {
+      "id": "mt4.ack-cleanup",
+      "trigger": "ack'd signals >2h unconsumed",
+      "risk_level": "safe",
+      "action": "checked for stale ACTIVE/pending; none found (poll found=false, 0 ACTIVE in 50-window)",
+      "status": "skipped",
+      "before_state": "0 ACTIVE, 1 OPEN matches ack",
+      "rollback_cmd": "",
+      "verification": "precheck exposure (1 OPEN matches ack) + monitor poll both show no stale ACTIVE",
+      "applied_at": "2026-11-20T15:05:17.840858+00:00",
+      "error": ""
+    },
+    {
+      "id": "mt4.ledger-append",
+      "trigger": "backtest ran but not logged",
+      "risk_level": "safe",
+      "action": "checked for unlogged backtest runs; none since Aug ledger rows",
+      "status": "skipped",
+      "before_state": "backtest-ledger.csv tail = 2026-08-27 rows",
+      "rollback_cmd": "",
+      "verification": "ledger tail unchanged, no new runs to append",
+      "applied_at": "2026-11-20T15:05:17.840858+00:00",
+      "error": ""
+    }
+  ],
+  "pending_approvals": [
+    {
+      "id": "mt4.stops-review-2026-11-20",
+      "system": "mt4",
+      "reason": "DX SHORT H1 14:00Z OrderSend failed with broker error 130 (invalid stops): entry 103.66, SL 103.9312 (+0.2712), TP 103.3888 (-0.2712)",
+      "proposed_action": "Review USDINDEX H1 SL/TP distance vs broker stops-level (minimum stop distance / freeze level); adjust EA-level or strategy-level stop offsets for DX H1 only; no change to risk gate or lot caps",
+      "impact": "DX H1 signals may keep failing at broker until fixed; M1 flow on all symbols unaffected",
+      "risk_level": "manual_only",
+      "expires_at": "2026-11-21T15:05:17.840858+00:00"
+    }
+  ]
+}

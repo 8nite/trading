@@ -1,0 +1,67 @@
+//@version=6
+strategy('NR7 Contraction Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// Narrowest Range in 7 bars: volatility contraction signals an impending expansion.
+// When the current bar has the smallest range in N bars, and the NEXT bar
+// breaks the contraction bar's high/low, enter in the breakout direction.
+
+var string GRP1 = 'Contraction'
+i_nr_period = input.int(7, 'NR Period (bars)', minval=4, maxval=20, group=GRP1,
+              tooltip='NR7 = narrowest range in 7 bars. NR4 = narrowest in 4 bars.')
+i_require_inside = input.bool(true, 'Require Inside Bar', group=GRP1,
+              tooltip='Narrowest-range bar must also be inside the previous bar.')
+
+var string GRP2 = 'Entry'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP2)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP2)
+i_min_break_pct = input.float(0.05, 'Min Breakout Distance (%)', group=GRP2, minval=0.0, step=0.01)
+
+var string GRP3 = 'Risk'
+i_sl_ratio = input.float(1.0, 'SL (× NR bar range)', group=GRP3, minval=0.5, maxval=3.0, step=0.5)
+i_tp_ratio = input.float(2.0, 'TP (× NR bar range)', group=GRP3, minval=1.0, maxval=5.0, step=0.5)
+
+var string GRP4 = 'Filter'
+i_use_ema_filter = input.bool(true, 'EMA Trend Filter', group=GRP4)
+i_ema_len = input.int(200, 'EMA Length', group=GRP4, minval=50)
+
+// ── Contraction Detection ───────────────────────────────────────────────────
+bar_range = high - low
+nr_range  = ta.lowest(bar_range, i_nr_period)
+is_nr     = bar_range <= nr_range and bar_range > 0.0
+
+// Inside bar: current bar's high < prev bar's high AND low > prev bar's low
+is_inside = high < high[1] and low > low[1]
+nr_inside = is_nr and (not i_require_inside or is_inside)
+
+// ── Trend filter ────────────────────────────────────────────────────────────
+ema_val = ta.ema(close, i_ema_len)
+trend_ok_long  = not i_use_ema_filter or close > ema_val
+trend_ok_short = not i_use_ema_filter or close < ema_val
+
+// ── Entry (on bar AFTER the NR bar) ─────────────────────────────────────────
+// The NR bar is the previous bar — check if current bar breaks its range
+if barstate.isconfirmed and strategy.position_size == 0 and nr_inside[1]
+    nr_high = high[1]
+    nr_low  = low[1]
+    nr_range_val = bar_range[1]
+    
+    break_above = close > nr_high and (i_min_break_pct <= 0 or (close - nr_high) / nr_high * 100 >= i_min_break_pct)
+    break_below = close < nr_low and (i_min_break_pct <= 0 or (nr_low - close) / nr_low * 100 >= i_min_break_pct)
+
+    if break_above and i_trade_long and trend_ok_long
+        sl = close - nr_range_val * i_sl_ratio
+        tp = close + nr_range_val * i_tp_ratio
+        strategy.entry('Long', strategy.long)
+        strategy.exit('L Exit', from_entry='Long', stop=sl, limit=tp)
+
+    if break_below and i_trade_short and trend_ok_short
+        sl = close + nr_range_val * i_sl_ratio
+        tp = close - nr_range_val * i_tp_ratio
+        strategy.entry('Short', strategy.short)
+        strategy.exit('S Exit', from_entry='Short', stop=sl, limit=tp)

@@ -1,0 +1,16 @@
+{
+  "window": "2021-07-09..2026-07-09",
+  "days": 1255,
+  "return_pct": 31.72,
+  "cagr_pct": 5.69,
+  "spy_return_pct": 72.6,
+  "spy_maxdd_pct": 25.4,
+  "sharpe": 0.57,
+  "sortino": 0.8,
+  "max_dd_pct": 24.07,
+  "avg_deploy_pct": 54.6,
+  "buy_days": 139,
+  "orders": 77,
+  "llm_calls": 175,
+  "wall_hours": 2.2
+}

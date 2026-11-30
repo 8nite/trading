@@ -1,0 +1,72 @@
+//@version=6
+strategy('Consecutive Bar Reversal', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+i_consec_bars = input.int(5, 'Consecutive Bars Required')
+i_trade_long  = input.bool(true,  'Trade Longs')
+i_trade_short = input.bool(true,  'Trade Shorts')
+i_session     = input.session('',  'Trading Session (ET)')
+i_sl_atr_mult = input.float(2.0, 'Stop Loss (× ATR)', step=0.1)
+i_tp_rr       = input.float(2.0, 'Take Profit R:R', step=0.1)
+i_min_bars_between = input.int(5, 'Min Bars Between Trades')
+i_debug       = input.bool(true, 'Enable Debug Logs')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CONSECUTIVE BAR COUNTING
+// ══════════════════════════════════════════════════════════════════════════════
+atr = ta.atr(14)
+
+var int consec_up = 0
+var int consec_down = 0
+
+if close > open
+    consec_up += 1
+    consec_down := 0
+else if close < open
+    consec_up := 0
+    consec_down += 1
+else
+    consec_up := 0
+    consec_down := 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SIGNALS: Enter against the streak
+// ══════════════════════════════════════════════════════════════════════════════
+in_session = i_session == '' or time(timeframe.period, i_session) != 0
+
+long_signal  = consec_down >= i_consec_bars and close > open and i_trade_long and in_session
+short_signal = consec_up >= i_consec_bars and close < open and i_trade_short and in_session
+
+var int last_entry_bar = -9999
+if bar_index - last_entry_bar < i_min_bars_between
+    long_signal  := false
+    short_signal := false
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXECUTION
+// ══════════════════════════════════════════════════════════════════════════════
+if long_signal
+    sl = close - i_sl_atr_mult * atr
+    tp = close + (close - sl) * i_tp_rr
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('LONG REV | close=' + str.tostring(close) + ' consec_down=' + str.tostring(consec_down))
+
+if short_signal
+    sl = close + i_sl_atr_mult * atr
+    tp = close - (sl - close) * i_tp_rr
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+    last_entry_bar := bar_index
+    if i_debug
+        log.info('SHORT REV | close=' + str.tostring(close) + ' consec_up=' + str.tostring(consec_up))

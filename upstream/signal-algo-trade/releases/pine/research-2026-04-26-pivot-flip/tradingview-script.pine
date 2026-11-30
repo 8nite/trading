@@ -1,0 +1,77 @@
+//@version=6
+strategy('Pivot Flip Strategy', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=5000)
+
+// Pivot Flip: when a pivot level is broken, it flips role (S→R or R→S).
+// Trade the FIRST retest of the flipped level.
+
+var string GRP1 = 'Pivot Detection'
+i_pivot_left  = input.int(10, 'Pivot Left Bars', group=GRP1, minval=5)
+i_pivot_right = input.int(10, 'Pivot Right Bars', group=GRP1, minval=5)
+
+var string GRP2 = 'Entry'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP2)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP2)
+i_proximity_pct = input.float(0.10, 'Proximity to Level (%)', group=GRP2, minval=0.02, step=0.01,
+               tooltip='Price must be this close to the flipped level to trigger a retest entry.')
+
+var string GRP3 = 'Risk'
+i_sl_pct = input.float(0.30, 'Stop Loss (%)', group=GRP3, minval=0.05, step=0.05)
+i_tp_pct = input.float(0.60, 'Take Profit (%)', group=GRP3, minval=0.1, step=0.05)
+
+// ── Detect Pivot Highs ───────────────────────────────────────────────────────
+ph = ta.pivothigh(high, i_pivot_left, i_pivot_right)
+ph_valid = not na(ph)
+ph_level = fixnan(ph)
+
+// ── Detect Pivot Lows ────────────────────────────────────────────────────────
+pl = ta.pivotlow(low, i_pivot_left, i_pivot_right)
+pl_valid = not na(pl)
+pl_level = fixnan(pl)
+
+// ── Track break and flip events ─────────────────────────────────────────────
+var float flipped_support = na  // former resistance broken, now support
+var float flipped_resistance = na  // former support broken, now resistance
+
+// Pivot high broken = resistance becomes support
+if ph_valid[1]
+    if close > ph[1]
+        flipped_support := ph[1]
+
+// Pivot low broken = support becomes resistance
+if pl_valid[1]
+    if close < pl[1]
+        flipped_resistance := pl[1]
+
+// ── Trade on retest ─────────────────────────────────────────────────────────
+if barstate.isconfirmed and strategy.position_size == 0
+    // Long: retest of flipped support (former resistance)
+    if i_trade_long and not na(flipped_support)
+        dist_pct = math.abs(close - flipped_support) / flipped_support * 100.0
+        near_support = dist_pct <= i_proximity_pct
+        // Bullish confirmation: close above open (buying pressure at support)
+        bounce = near_support and close > open
+        if bounce
+            sl = close * (1.0 - i_sl_pct / 100.0)
+            tp = close * (1.0 + i_tp_pct / 100.0)
+            strategy.entry('Flip Long', strategy.long)
+            strategy.exit('FL Exit', from_entry='Flip Long', stop=sl, limit=tp)
+            flipped_support := na  // consume the flip — only trade first retest
+
+    // Short: retest of flipped resistance (former support)
+    if i_trade_short and not na(flipped_resistance)
+        dist_pct = math.abs(close - flipped_resistance) / flipped_resistance * 100.0
+        near_resistance = dist_pct <= i_proximity_pct
+        // Bearish confirmation: close below open (selling pressure at resistance)
+        reject = near_resistance and close < open
+        if reject
+            sl = close * (1.0 + i_sl_pct / 100.0)
+            tp = close * (1.0 - i_tp_pct / 100.0)
+            strategy.entry('Flip Short', strategy.short)
+            strategy.exit('FS Exit', from_entry='Flip Short', stop=sl, limit=tp)
+            flipped_resistance := na

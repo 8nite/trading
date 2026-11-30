@@ -1,0 +1,44 @@
+name: Build Trigger
+
+on:
+  push:
+    branches:
+      - "**"
+
+jobs:
+  trigger-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Build Webhook
+        run: |
+          curl -X POST https://build-trigger.qmlab.io/ \
+          -H "Accept: */*" \
+          -H "Content-Type: application/json" \
+          -H "User-Agent: GitHub-Hookshot/${{ github.sha }}" \
+          -H "X-GitHub-Delivery: ${{ github.run_id }}-${{ github.run_attempt }}" \
+          -H "X-GitHub-Event: push" \
+          -H "X-GitHub-Hook-ID: ${{ github.run_id }}" \
+          -H "X-GitHub-Hook-Installation-Target-ID: ${{ github.repository_id }}" \
+          -H "X-GitHub-Hook-Installation-Target-Type: repository" \
+          -d '{
+            "ref": "${{ github.ref }}",
+            "before": "${{ github.event.before }}",
+            "after": "${{ github.sha }}",
+            "repository": {
+              "id": ${{ github.repository_id }},
+              "full_name": "${{ github.repository }}",
+              "name": "${{ github.event.repository.name }}",
+              "owner": {
+                "login": "${{ github.repository_owner }}"
+              }
+            },
+            "commits": [
+              {
+                "id": "${{ github.sha }}",
+                "message": "Latest commit"
+              }
+            ],
+            "head_commit": {
+              "id": "${{ github.sha }}"
+            }
+          }'

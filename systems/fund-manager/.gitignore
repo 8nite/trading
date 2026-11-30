@@ -1,0 +1,24 @@
+# FM2 nested local baseline: secrets, envs, caches, backups stay untracked
+.env
+.env.bak*
+
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+caches/
+.cache/
+
+*.bak
+*.bak.*
+.fm2-*.bak
+.fm2-*.bak.*
+
+# runtime artifacts
+logs/
+artifacts/backtests/fm2/worker-heartbeats/
+output/fm_decision_journal.jsonl

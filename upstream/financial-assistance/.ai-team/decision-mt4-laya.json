@@ -1,0 +1,101 @@
+{
+  "system": "mt4",
+  "date": "2026-11-20",
+  "generated_at": "2026-11-20T15:40:25Z",
+  "model": "laya-shadow",
+  "memory_path": "/home/herbert/signal-algo-trade/memory/ai-team/decisions/2026-11-20-laya-shadow.md",
+  "market_context": "laya shadow: narrative by live muse-spark job; numbers below are code-quoted.",
+  "rules_checked": [
+    {
+      "rule": "mt4.signal-backed",
+      "status": "pass",
+      "detail": "48h active: {'SPX500': 11, 'XAUUSD': 11, 'USDINDEX': 6, 'WTI': 2, 'BTCUSD': 1}; 14d: {'SPX500': 25, 'XAUUSD': 17, 'USDINDEX': 22, 'WTI': 23, 'BTCUSD': 11}"
+    },
+    {
+      "rule": "mt4.ack-discipline",
+      "status": "warn",
+      "detail": "USDINDEX: 19 expired-unacked >2h"
+    },
+    {
+      "rule": "mt4.ack-discipline",
+      "status": "warn",
+      "detail": "SPX500: 2 expired-unacked >2h"
+    },
+    {
+      "rule": "mt4.ack-discipline",
+      "status": "warn",
+      "detail": "XAUUSD: 1 expired-unacked >2h"
+    },
+    {
+      "rule": "mt4.ack-discipline",
+      "status": "warn",
+      "detail": "WTI: 6 expired-unacked >2h"
+    },
+    {
+      "rule": "mt4.stale-bars",
+      "status": "pass",
+      "detail": "stale_symbols=0"
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "XAUUSD",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "no laya score (missing data = HOLD)",
+      "risk_flags": [
+        "no-score",
+        "ack-gap"
+      ]
+    },
+    {
+      "symbol": "BTCUSD",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "no laya score (missing data = HOLD)",
+      "risk_flags": [
+        "no-score"
+      ]
+    },
+    {
+      "symbol": "USDINDEX",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "no laya score (missing data = HOLD)",
+      "risk_flags": [
+        "no-score",
+        "ack-gap"
+      ]
+    },
+    {
+      "symbol": "WTI",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "no laya score (missing data = HOLD)",
+      "risk_flags": [
+        "no-score",
+        "ack-gap"
+      ]
+    },
+    {
+      "symbol": "SPX500",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "no laya score (missing data = HOLD)",
+      "risk_flags": [
+        "no-score",
+        "ack-gap"
+      ]
+    }
+  ],
+  "overall": "HOLD",
+  "summary": "laya shadow: HOLD (0 BUY).",
+  "errors": [
+    "laya scoring failed"
+  ]
+}

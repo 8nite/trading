@@ -1,0 +1,158 @@
+// SPX500 — Crude Oil Predicts Equity Returns — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — multi-symbol: uses WTI monthly returns from request.security
+// Commission: cash_per_contract, $2.05 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (crude-oil-predicts-equity-returns.py)
+//   Reference: Social-Science Research Network #460500
+//   Reported Sharpe 0.599, monthly rebalance. Cross-asset: WTI → SPX500.
+//   Rolling 13-month OLS of market returns on lagged oil returns.
+//
+// ⚠ RESEARCH — SPX500 already occupied by payday (W1.3). Copy to signal-api/strategy/
+//   to activate. Multi-symbol (WTI predictor) — needs both SPX500 and WTI feeds.
+//
+// Crude Oil Predicts Equity Returns — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: Lagged monthly WTI crude oil returns linearly predict next-month
+// SPX500 returns. The relation is persistent and economically meaningful — oil
+// signals global demand which feeds into equity earnings. Each month the strategy
+// computes a rolling 13-month OLS regression and goes long SPX500 if the
+// predicted return exceeds the risk-free rate, otherwise sits in cash.
+//
+// SIGNAL RULES
+//   Data     = monthly returns for SPX500 (chart) and WTI (request.security)
+//   Model    = rolling 13-month OLS: spx_ret[t+1] = α + β × wti_ret[t]
+//   Entry    = monthly: long SPX500 if predicted_ret > rf_rate
+//   Exit     = next month if signal flips to cash
+//   Cash     = flat when predicted_ret ≤ rf_rate
+//
+// Current default config (canonical, no optimization applied)
+//   Lookback=13 months | rf_rate=4.0% (proxy for 3M T-bill) | Long only
+//   WTI ticker = TVC:USOIL (TradingView data)
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Crude→Equity — SPX500', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Model'
+i_lookback     = input.int(13,   'OLS Window (months)', minval=6, maxval=36, group=GRP1,
+                 tooltip='Rolling regression window. 13 = 13 months (paper default). Shorter = more responsive, less stable.')
+i_rf_rate      = input.float(4.0, 'Risk-Free Rate (%)',  minval=0.0, maxval=15.0, step=0.5, group=GRP1,
+                 tooltip='Annual risk-free rate. Predicted return must exceed this to enter. Proxy for 3M T-bill. ~4% in 2026, ~5% in 2023.')
+i_wti_symbol   = input.string('TVC:USOIL', 'WTI Ticker', group=GRP1,
+                 tooltip='TradingView symbol for WTI Crude Oil. "TVC:USOIL" = TradingView data. Use your broker\'s CFD symbol for live.')
+
+var string GRP2 = 'Direction'
+i_trade_long   = input.bool(true, 'Trade Longs', group=GRP2)
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+col_info  = color.new(color.yellow, 70)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DATA — daily SPX500 (chart) + WTI (request.security)
+// ══════════════════════════════════════════════════════════════════════════════
+wti_close = request.security(i_wti_symbol, '1D', close)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STATE — monthly return arrays (rolling circular buffer)
+// ══════════════════════════════════════════════════════════════════════════════
+var float[] oil_rets = array.new_float(0)
+var float[] spx_rets = array.new_float(0)
+var float prev_oil  = na
+var float prev_spx  = na
+var float predicted = 0.0
+var int   last_signal_month = 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  MONTHLY RETURN CAPTURE
+// ══════════════════════════════════════════════════════════════════════════════
+month_changed = ta.change(time('M')) != 0 and not na(time('M'))
+cur_month     = month(time)
+
+if barstate.isconfirmed and month_changed
+    if not na(prev_oil) and prev_oil > 0 and not na(prev_spx) and prev_spx > 0
+        oil_ret_m = (wti_close[1] - prev_oil) / prev_oil
+        spx_ret_m = (close[1] - prev_spx) / prev_spx
+        array.push(oil_rets, oil_ret_m)
+        array.push(spx_rets, spx_ret_m)
+        if array.size(oil_rets) > i_lookback + 1
+            array.shift(oil_rets)
+            array.shift(spx_rets)
+    prev_oil := wti_close[1]
+    prev_spx := close[1]
+
+    // Compute OLS if enough data
+    n = array.size(oil_rets)
+    if n >= i_lookback + 1
+        sum_x  = 0.0
+        sum_y  = 0.0
+        sum_xy = 0.0
+        sum_x2 = 0.0
+        m = n - 1  // number of pairs: oil[t], spx[t+1]
+        for i = 0 to m - 1
+            x = array.get(oil_rets, i)
+            y = array.get(spx_rets, i + 1)
+            sum_x  += x
+            sum_y  += y
+            sum_xy += x * y
+            sum_x2 += x * x
+        if m > 1 and sum_x2 * m - sum_x * sum_x != 0
+            slope     = (m * sum_xy - sum_x * sum_y) / (m * sum_x2 - sum_x * sum_x)
+            intercept = (sum_y - slope * sum_x) / m
+            latest_oil = array.get(oil_rets, n - 1)
+            monthly_rf = i_rf_rate / 100.0 / 12.0
+            predicted  := intercept + slope * latest_oil
+
+            // Signal — trade once per month
+            if cur_month != last_signal_month
+                last_signal_month := cur_month
+                predicted_word = predicted > monthly_rf ? 'LONG' : 'CASH'
+                label.new(bar_index, predicted > monthly_rf ? low : high,
+                          predicted_word + '\npred=' + str.tostring(math.round(predicted * 100, 2)) + '% rf=' + str.tostring(math.round(monthly_rf * 100, 2)) + '%',
+                          color=predicted > monthly_rf ? col_long : col_short, textcolor=color.white,
+                          style=predicted > monthly_rf ? label.style_label_up : label.style_label_down,
+                          size=size.small)
+
+                if predicted > monthly_rf and i_trade_long
+                    if strategy.position_size == 0
+                        strategy.entry('Long', strategy.long, comment='▲ Crude→Eq')
+                        if i_debug
+                            log.info('[{0}] ENTRY LONG ▲ CRUDE→EQ | pred={1}% rf={2}% slope={3} int={4}',
+                                     bar_index, math.round(predicted * 100, 2), math.round(monthly_rf * 100, 2),
+                                     math.round(slope, 4), math.round(intercept, 4))
+                    else if i_debug
+                        log.info('[{0}] HOLD LONG | pred={1}%', bar_index, math.round(predicted * 100, 2))
+                else
+                    if strategy.position_size > 0
+                        strategy.close('Long', comment='▼ Crude→Eq')
+                        if i_debug
+                            log.warning('[{0}] EXIT LONG ▼ CRUDE→EQ | pred={1}% below rf={2}%',
+                                        bar_index, math.round(predicted * 100, 2), math.round(monthly_rf * 100, 2))
+                    else if i_debug
+                        log.info('[{0}] CASH | pred={1}% < rf={2}% | waiting',
+                                 bar_index, math.round(predicted * 100, 2), math.round(monthly_rf * 100, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log when position closes
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

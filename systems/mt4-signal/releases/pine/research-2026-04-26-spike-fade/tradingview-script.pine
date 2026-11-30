@@ -1,0 +1,60 @@
+//@version=6
+strategy('Spike Exhaustion Fade', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// Fade extreme bars: when a bar has range > N× ATR and closes near its extreme, 
+// it suggests exhaustion. Enter opposite direction on the next bar.
+
+var string GRP1 = 'Spike Detection'
+i_atr_period = input.int(14, 'ATR Period', group=GRP1, minval=5)
+i_spike_mult = input.float(2.0, 'Spike Range (× ATR)', group=GRP1, minval=1.0, maxval=5.0, step=0.5)
+i_close_pct  = input.float(70.0, 'Close % of range from extreme', group=GRP1, minval=50.0, maxval=100.0, step=5.0,
+               tooltip='How close the close must be to the high/low of the spike bar. 70% = close in the top/bottom 30%.')
+
+var string GRP2 = 'Entry'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP2)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP2)
+i_min_bars    = input.int(3, 'Min Bars Since Last Entry', group=GRP2, minval=1)
+
+var string GRP3 = 'Risk'
+i_sl_pct = input.float(0.50, 'Stop Loss (%)', group=GRP3, minval=0.1, step=0.05)
+i_tp_pct = input.float(1.0, 'Take Profit (%)', group=GRP3, minval=0.2, step=0.1)
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Debug', group=GRP4)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+_atr = ta.atr(i_atr_period)
+bar_range = high - low
+bar_pos   = (close - low) / (bar_range > 0.0 ? bar_range : 1.0) * 100.0  // close position in range as %
+
+is_spike   = bar_range > _atr * i_spike_mult
+close_high = bar_pos > i_close_pct    // close near top of spike
+close_low  = bar_pos < (100.0 - i_close_pct)  // close near bottom of spike
+
+// ── Entry (on bar FOLLOWING the spike) ───────────────────────────────────────
+if barstate.isconfirmed and strategy.position_size == 0
+    // Fade a spike that closed near its HIGH → SHORT the next bar
+    if i_trade_short and is_spike[1] and close_high[1]
+        sl = close * (1.0 + i_sl_pct / 100.0)
+        tp = close * (1.0 - i_tp_pct / 100.0)
+        if i_debug
+            log.info('SPIKE FADE SHORT | close={0} prev_range={1} atr={2}',
+                     math.round(close, 2), math.round(bar_range[1], 2), math.round(_atr[1], 2))
+        strategy.entry('Short', strategy.short)
+        strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+
+    // Fade a spike that closed near its LOW → LONG the next bar
+    if i_trade_long and is_spike[1] and close_low[1]
+        sl = close * (1.0 - i_sl_pct / 100.0)
+        tp = close * (1.0 + i_tp_pct / 100.0)
+        if i_debug
+            log.info('SPIKE FADE LONG | close={0} prev_range={1} atr={2}',
+                     math.round(close, 2), math.round(bar_range[1], 2), math.round(_atr[1], 2))
+        strategy.entry('Long', strategy.long)
+        strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)

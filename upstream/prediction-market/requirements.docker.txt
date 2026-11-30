@@ -1,0 +1,56 @@
+bidict==0.23.1
+blinker==1.9.0
+certifi==2026.4.22
+charset-normalizer==3.4.7
+click==8.3.3
+Flask==3.1.3
+Flask-SocketIO==5.6.1
+h11==0.16.0
+idna==3.13
+itsdangerous==2.2.0
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+python-engineio==4.13.5
+python-socketio==5.16.4
+requests==2.33.1
+simple-websocket==1.1.0
+urllib3==2.7.0
+Werkzeug==3.1.8
+wsproto==1.3.2
+
+# Live CLOB executor (Gate 3): pinned CLOB trees. v1 0.34.6 is kept for
+# the read-only operator scripts; the SENDER uses v2 — the 2026-04 CLOB
+# v2 migration broke ALL v1 order placement (order_version_mismatch).
+# Signing stays offline-capable; all HTTP goes through the HK egress proxy
+# (httpx honors HTTP_PROXY/HTTPS_PROXY; executor refuses without them).
+py_clob_client==0.34.6
+py-clob-client-v2==1.2.1
+curl-cffi==0.16.3
+py_order_utils==0.3.2
+poly_eip712_structs==0.0.1
+py_builder_signing_sdk==0.0.2
+eth-account==0.14.0
+eth-utils==6.0.0
+eth-abi==6.0.0
+eth-hash==0.8.0
+eth-keyfile==0.10.0
+eth-keys==0.8.0
+eth-rlp==3.0.0
+eth-typing==6.0.0
+hexbytes==2.0.0
+bitarray==3.11.0
+ckzg==2.1.8
+rlp==5.0.0
+pydantic==2.13.4
+pydantic_core==2.46.4
+annotated-types==0.7.0
+pycryptodome==3.23.0
+python-dotenv==1.2.4
+httpx==0.28.1
+httpcore==1.0.9
+anyio==4.13.0
+sniffio==1.3.1
+h2==4.4.1
+hyperframe==6.1.0
+hpack==4.2.0
+parsimonious==0.10.0

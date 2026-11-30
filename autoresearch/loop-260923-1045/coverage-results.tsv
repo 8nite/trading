@@ -1,0 +1,8 @@
+# metric_direction: higher_is_better
+# verify: npx vitest run --coverage --retry 2 2>&1 | awk '/^Lines/{gsub(/%/,"",$3); print $3}'
+# guard: npx tsc --noEmit
+# rounds 1-2 (merged): 52.81 -> 59.91
+iteration	timestamp	commit	metric	delta	guard	guard-metric	status	description
+0	2026-09-23T11:09Z	main	59.91	0.0	tsc	pass	baseline (Lines %, 143/143; deflake part 2 landed pre-iteration: 20s file timeout after stubs proved insufficient alone — same 5s trip under heavier contention)
+6	2026-09-23T11:10Z	53d242e9e31d599781c4db8a44a33fce974ac1d0	60.87	+0.96	tsc	pass	keep	fm-oversight reader merge/dedupe/limit (+5 tests, 148/148 pass)
+7	2026-09-23T11:11Z	4951e9e2d4bf62d4f8717090c1cadc6c84bbee4e	60.91	+0.04	tsc	pass	keep	quirk fixes: null threshold→default, lesson trimmed (fix-type iter: success = behavior+green, not metric; QUIRK tests now lock fixed behavior)

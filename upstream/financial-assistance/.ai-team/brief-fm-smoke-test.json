@@ -1,0 +1,53 @@
+{
+  "system": "fm-smoke-test",
+  "phase": "smoke test — reply path only; write minimal valid brief JSON",
+  "date": "2026-09-15",
+  "generated_at": "2026-09-15T12:44:37.456Z",
+  "status": "error",
+  "behavior_status": "degraded",
+  "headline": "Smoke run OK: agent replied and emitted valid brief; no data sources for this test system",
+  "summary": [
+    "Smoke run completed: reply produced and long-form memory written.",
+    "0 of 5 precheck files existed for fm-smoke-test (expected by prompt).",
+    "No trading data or fix allowlist applies to this system; nothing executed.",
+    "Pipeline gap flagged: brief JSON output path was empty in the prompt."
+  ],
+  "metrics": {
+    "precheck_files_found": 0,
+    "precheck_files_expected": 5,
+    "fixes_applied": 0,
+    "approvals_open": 0
+  },
+  "decisions": [
+    "No decisions: fm-smoke-test has no data source, baseline, or fix allowlist in registry.md."
+  ],
+  "memory_path": "/tmp/brief-fm-smoke.json/2026-09-15-smoke test — reply path only; write minimal valid brief JSON.md",
+  "errors": [
+    "Data source unreachable: precheck-fm-smoke-test-{quality,actions,health,approvals,executions}.json all missing from .ai-team",
+    "No system data context supplied (prompt data-context was empty '/tmp')",
+    "Brief JSON output path empty in prompt; wrote convention path .ai-team/brief-fm-smoke-test.json instead"
+  ],
+  "health_checks": [
+    {
+      "id": "fm-smoke-test.precheck-data",
+      "name": "Precheck data present",
+      "expected": "5 precheck-fm-smoke-test-*.json files in .ai-team",
+      "actual": "0 found (system has no precheck generator)",
+      "status": "fail",
+      "severity": "warning",
+      "source": "mechanical"
+    },
+    {
+      "id": "fm-smoke-test.brief-json",
+      "name": "Brief JSON emitted",
+      "expected": "valid minimal brief JSON written",
+      "actual": "written to .ai-team/brief-fm-smoke-test.json (prompt target empty)",
+      "status": "pass",
+      "severity": "info",
+      "source": "mechanical"
+    }
+  ],
+  "anomalies": [],
+  "fix_attempts": [],
+  "pending_approvals": []
+}

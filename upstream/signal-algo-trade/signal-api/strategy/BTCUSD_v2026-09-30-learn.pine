@@ -1,0 +1,758 @@
+// BTCUSD H1 S&R Consolidation Zone Breakout — LEARN MODE (created 2026-09-30)
+// TIMEFRAME: H1 — runs on 1-hour bars (aggregated from M1 by signal-api)
+// Commission: cash_per_contract, $10.00 / Slippage: 1
+// ── LEARN MODE (user directive 2026-09-30): learning volume > selectivity ──
+//   BTC starved 7d (last signal 2026-09-23, all 3 consumed; engine scans show
+//   br=24 sig_gen=15 but published=0 — candidates die in the uncounted
+//   confirmation/TP path). Standing rule: a losing trade teaches; silence
+//   teaches nothing. This variant relaxes the funnel one step per the
+//   registry learn-ladder, EXCEPT Confirmation Bars: CB=3 is load-bearing for
+//   BTC (2026-06-25 sweep proved CB=3 beats CB=1 — see Backtest results below),
+//   so CB stays 3. Expect WR to fall and small losses to rise — that is the
+//   price of flow data. Risk gate (lots cap, halt) stays ON; sizing server-side.
+//   ROLLBACK: re-apply BTCUSD_v2026-05-28-h1.pine (backup at
+//   /tmp/opencode/BTCUSD_v2026-05-28-h1.pine.bak + CM backup
+//   /tmp/opencode/cm-backup-20260930-nightly.yaml) via full ConfigMap replace
+//   + rollout restart. See memory/btcusd-learn-mode-2026-09-30.md.
+// S&R Consolidation Zone Breakout — Strategy (BTCUSD / Bitcoin)
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: Time-Weighted S&R (pure price action, no indicators)
+//
+// ZONE DETECTION
+//   Scans N bars of 1m history and counts how many bars traded through each
+//   price bucket.  The more bars that CONSOLIDATE near a level — whether it
+//   previously acted as support OR resistance — the stronger that zone is.
+//   There is no distinction between support and resistance: any level where
+//   price spent time is a S&R zone.  Zones are estimated price bands, not
+//   exact lines.  Nearby buckets are merged into one zone.
+//
+// SIGNAL RULES
+//   Entry    = 1m candle CLOSE outside the consolidation band (body break, no wick)
+//   Confirm  = next bar does not reverse back into the zone
+//   Long     = breakout above zone | Short = breakout below zone
+//   SL       = other side of the broken zone (the zone invalidates the trade)
+//   TP       = nearest qualifying consolidation zone in the breakout direction
+//   Skip     = false breakout if price re-enters zone within 2–3 bars
+//   Filter   = only trade Weak+ zones (5+ bars, learn 2026-09-30; was Medium+ 15+)
+//
+// Instrument notes (BTCUSD)
+//   24/7 crypto trading — no equity session filter.
+//   H1 timeframe: M1 noise eliminated; zones form over hours/days.
+//   MinTP=0.10% — learn 2026-09-30 (was 0.70%; the 0.70 bar killed most publish candidates).
+//   MinBreak=0.02% — learn 2026-09-30 (was 0.10%/0.15%; filters only dust at BTC scale).
+//   commission_type=cash_per_contract,$10 — models CFD/broker fee per round turn.
+//   slippage=1 — raw price-unit slippage, negligible at BTC prices.
+//
+// ── Backtest results (2026-05-28 H1 campaign, validated 2026-06-25) ──────────
+//   H1 breakthrough: M1 was catastrophic (all configs losing). H1 transforms
+//   the strategy: 192 trades/yr, PF=1.24, +25555 pts (raw), 17.4%/mo (cash).
+//   Correct params: MB=0.10%, CB=3, AP=30% (NOT CB=1/AP=40 as campaign table
+//   erroneously recorded — 2026-06-25 sweep confirmed CB=3 is load-bearing).
+//
+// ── Full-year direction split (2026-06-18 validation) ───────────────────────
+//   H1, both directions, LB=100, MinTP=0.70%:
+//     Full year: N=19, PF=2.47 (raw points)
+//     Longs:  N=11, PF=1.72, +1885 pts
+//     Shorts: N=8,  PF=4.50, +3412 pts  ← shorts are the stronger side
+//   Decision: keep BOTH directions. Do NOT disable shorts based on small live
+//   samples — a 2-week live sample (N=6) must never override a 1-year backtest.
+//
+// ── Config history ───────────────────────────────────────────────────────────
+//   2026-05-28: promoted as BTCUSD_v2026-05-28-h1.pine (H1, both dirs)
+//   2026-06-08: silently replaced by m1-relaxed file (REJECTED, no backtest)
+//   2026-06-23: H1 file deleted in repo sync; shorts disabled on m1-relaxed
+//   2026-06-25: H1 file RESTORED with validated params (this file)
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('S&R Consolidation Zone Breakout — BTCUSD H1 LEARN', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=10.0,
+         slippage=1, calc_on_every_tick=true,
+         // NOTE: commission_type=cash_per_contract,$10 — flat fee per trade.
+         //   10.0 per round turn models typical crypto CFD broker cost.
+         // NOTE: slippage=1 — raw price unit. At BTC ~$80k, 1 unit = negligible.
+         max_bars_back=2000, max_boxes_count=200, max_labels_count=200, max_lines_count=50)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Zone Detection'
+i_lookback   = input.int(100,  'Lookback Bars (N)',        minval=50, maxval=2000, group=GRP1,
+               tooltip='How many 1m bars of history to scan for consolidation zones. 200≈3hrs | 500≈8hrs | 2000≈3 days. For DX (24h FX), 500 captures a full session of S&R zones.')
+i_buckets    = input.int(150,  'Price Buckets',            minval=10, maxval=200, group=GRP1,
+               tooltip='Divides the price range into N equal bands. More buckets = finer zone resolution. 100–150 works well for 1m futures.')
+i_merge      = input.int(0,    'Merge Distance (buckets)', minval=0,  maxval=5,   group=GRP1,
+               tooltip='Gaps smaller than this between active buckets are bridged into one zone. 0 = no merge.')
+i_active_pct = input.float(30.0, 'Zone Active Threshold (%)', minval=5.0, maxval=90.0, step=5.0, group=GRP1,
+               tooltip='A bucket must reach at least this % of the peak bar-count to count as an active zone.')
+i_max_zone_w = input.int(7, 'Max Zone Width (buckets)', minval=3, maxval=50, group=GRP1,
+               tooltip='A zone wider than this many buckets is split. Keeps zones as tight estimated bands.')
+
+var string GRP2 = 'Zone Strength Tiers (consolidation bars at level)'
+i_weak_min   = input.int(5,   'Weak   –  5–14 bars  (minor pause)',           minval=1,  group=GRP2)
+i_medium_min = input.int(15,  'Medium – 15–49 bars  (reliable S&R)',          minval=5,  group=GRP2)
+i_strong_min = input.int(50,  'Strong – 50–149 bars (high-probability level)', minval=15, group=GRP2)
+i_major_min  = input.int(150, 'Major  – 150+ bars   (key level, big move on break)', minval=50, group=GRP2)
+
+var string GRP3 = 'Display'
+i_show_weak  = input.bool(false, 'Show Weak Zones',   group=GRP3)
+i_show_med   = input.bool(true,  'Show Medium Zones', group=GRP3)
+i_show_str   = input.bool(true,  'Show Strong Zones', group=GRP3)
+i_show_maj   = input.bool(true,  'Show Major Zones',  group=GRP3)
+i_show_label = input.bool(true,  'Show Zone Labels',  group=GRP3)
+
+var string GRP4 = 'Signals'
+i_signals    = input.bool(true, 'Enable Signals',              group=GRP4)
+i_min_signal = input.int(5,   'Min Zone Strength to Signal',  group=GRP4, minval=1,
+               tooltip='Only trade breakouts of zones with this many consolidation bars or more. 5 = Weak tier (learn 2026-09-30; was 15 = Medium).')
+i_min_consol = input.int(1,    'Min Consolidation Bars Before Breakout', group=GRP4, minval=1, maxval=20,
+               tooltip='Price must have closed INSIDE the zone for at least this many bars before a breakout counts.')
+i_confirm_bars = input.int(3,  'Confirmation Bars',           group=GRP4, minval=0, maxval=5,
+               tooltip='Number of consecutive bars price must stay outside the zone after breakout to confirm.')
+i_bo_margin  = input.float(0.1, 'Breakout Margin (× bucket)',  group=GRP4, minval=0.0, maxval=3.0, step=0.1,
+               tooltip='Min clearance beyond zone boundary as a multiple of bucket_sz.')
+i_min_break_pct = input.float(0.02, 'Min Breakout Distance (%)', group=GRP4, minval=0.0, step=0.01,
+               tooltip='The close must be at least this % past the zone boundary for the breakout to count. 0.05% at DX ~100 ≈ 0.05 pts. Filters micro-breakouts.')
+i_cooldown   = input.int(0,    'Fakeout Cooldown (bars)',      group=GRP4, minval=0, maxval=20,
+               tooltip='After a fakeout, skip breakout signals from the same zone for this many bars.')
+
+var string GRP5 = 'Strategy'
+i_trade_long  = input.bool(false, 'Trade Longs',         group=GRP5)
+i_trade_short = input.bool(true,   'Trade Shorts',        group=GRP5)
+i_min_tp_pct  = input.float(0.10, 'Min TP Distance (%)', group=GRP5, minval=0.0, step=0.05,
+                tooltip='Skip trade if the next TP zone is less than this % from entry. 0.10% at DX ~100 = ~0.10 pts.')
+i_use_fb      = input.bool(false, 'Enable False Breakout Exit', group=GRP5)
+i_fb_bars     = input.int(3, 'False Breakout Exit (bars)', group=GRP5, minval=1, maxval=10,
+                tooltip='Close trade if price re-enters the broken zone within this many bars.')
+i_min_sl      = input.int(12, 'Min Stop Loss (ticks)', group=GRP5, minval=0,
+                tooltip='Expands the stop loss to at least this many ticks if the zone is too tight.')
+i_min_rr      = input.float(1.0, 'Min Risk:Reward Multiplier', group=GRP5, minval=0.0, step=0.5,
+                tooltip='Pushes TP further away to ensure minimum R:R based on SL distance. Also fallback TP when no qualifying zone found.')
+i_session     = input.session('', 'Trading Session (ET)', group=GRP5,
+                tooltip='Only enter new trades during this window. Default is blank = 24h (DX trades around the clock as an FX-based instrument). Set to e.g. 0700-1700 to restrict to active FX hours.')
+
+var string GRP6 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP6,
+          tooltip='Prints decision logs to the Pine Script console. Disable for production.')
+
+var string GRP7 = 'Experimental Filters (all off by default — safe to ignore)'
+i_use_trend    = input.bool(false, 'Trend Filter — align with macro trend',      group=GRP7,
+                 tooltip='Only take longs when close > close[trend_period] (price is net higher). Only take shorts when close < close[trend_period]. Filters trades against the macro trend. Off = no filter.')
+i_trend_period = input.int(200,  'Trend Period (bars)',                           group=GRP7, minval=10, maxval=2000)
+i_use_atr_cap  = input.bool(false, 'ATR Cap — skip signals in noisy markets',    group=GRP7,
+                 tooltip='Skips all signals when the 1m ATR exceeds Max ATR % of price. High ATR on M1 = volatile/choppy conditions where zone breakouts tend to false. Off = no cap.')
+i_atr_period   = input.int(14,   'ATR Period (bars)',                             group=GRP7, minval=5, maxval=200)
+i_atr_cap_pct  = input.float(0.3, 'Max ATR (% of price)',                        group=GRP7, minval=0.05, maxval=5.0, step=0.05,
+                 tooltip='If ATR/close*100 exceeds this, skip the signal. For BTC at $100k, 0.3% ATR cap = $300 per 1m bar.')
+i_use_zone_age = input.bool(false, 'Zone Age — require price visited this level before', group=GRP7,
+                 tooltip='Checks that close[zone_age_bars] was inside the zone price range. Blocks breakouts from brand-new ATH zones that price has never traded at before. Works well in trending/ATH regimes where zones form and break immediately.')
+i_zone_age_min = input.int(50,   'Zone Age (bars back)',                          group=GRP7, minval=5, maxval=1000,
+                 tooltip='How many bars back to check. If close[N] was inside this zone, zone is considered mature. 50 bars = ~50 minutes on M1.')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_weak_bg  = color.new(color.gray,   80)
+col_weak_bd  = color.new(color.gray,   40)
+col_med_bg   = color.new(color.blue,   75)
+col_med_bd   = color.new(color.blue,   30)
+col_str_bg   = color.new(color.orange, 65)
+col_str_bd   = color.new(color.orange, 20)
+col_maj_bg   = color.new(color.red,    55)
+col_maj_bd   = color.new(color.red,    10)
+col_long     = color.new(color.lime,    0)
+col_short    = color.new(color.red,     0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  HELPER FUNCTIONS
+// ══════════════════════════════════════════════════════════════════════════════
+
+f_bg(s) =>
+    s >= i_major_min  ? col_maj_bg :
+     s >= i_strong_min ? col_str_bg :
+     s >= i_medium_min ? col_med_bg : col_weak_bg
+
+f_bd(s) =>
+    s >= i_major_min  ? col_maj_bd :
+     s >= i_strong_min ? col_str_bd :
+     s >= i_medium_min ? col_med_bd : col_weak_bd
+
+f_tier(s) =>
+    s >= i_major_min  ? 'MAJOR'  :
+     s >= i_strong_min ? 'STRONG' :
+     s >= i_medium_min ? 'MEDIUM' : 'WEAK'
+
+f_visible(s) =>
+    s >= i_major_min  ? i_show_maj :
+     s >= i_strong_min ? i_show_str :
+     s >= i_medium_min ? i_show_med : i_show_weak
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CONSOLIDATION ZONE MAP — count how many 1m bars traded through each price band
+// ══════════════════════════════════════════════════════════════════════════════
+lo        = ta.lowest (low,  i_lookback)
+hi        = ta.highest(high, i_lookback)
+rng       = hi - lo
+bucket_sz = rng / i_buckets
+
+var float[] hist = array.new_float(200, 0.0)
+
+enough_bars = bar_index >= i_lookback
+valid_range = bucket_sz > 0.0
+
+if barstate.isconfirmed and enough_bars and valid_range
+    array.fill(hist, 0.0)
+    for i = 0 to i_lookback - 1
+        b_lo    = low[i]
+        b_hi    = high[i]
+        b_start = math.max(0,             int(math.floor((b_lo - lo) / bucket_sz)))
+        b_end   = math.min(i_buckets - 1, int(math.floor((b_hi - lo) / bucket_sz)))
+        if b_end >= b_start
+            for b = b_start to b_end
+                if b >= 0 and b < 200
+                    array.set(hist, b, array.get(hist, b) + 1.0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ZONE EXTRACTION — merge adjacent active buckets into estimated S&R bands
+// ══════════════════════════════════════════════════════════════════════════════
+var float[] zone_lo  = array.new_float(0)
+var float[] zone_hi  = array.new_float(0)
+var int[]   zone_str = array.new_int(0)
+
+if barstate.isconfirmed and enough_bars and valid_range
+    array.clear(zone_lo)
+    array.clear(zone_hi)
+    array.clear(zone_str)
+
+    max_visits  = array.max(hist)
+    rel_floor   = math.max(float(i_weak_min), max_visits * i_active_pct / 100.0)
+
+    in_zone     = false
+    zone_start  = 0
+    zone_visits = 0
+    gap_count   = 0
+
+    for b = 0 to i_buckets - 1
+        visits = int(array.get(hist, b))
+        active = visits >= rel_floor
+
+        if in_zone and (b - zone_start) >= i_max_zone_w
+            z_top = lo + b * bucket_sz
+            array.push(zone_lo,  lo + zone_start * bucket_sz)
+            array.push(zone_hi,  z_top)
+            array.push(zone_str, zone_visits)
+            in_zone     := false
+            gap_count   := 0
+            zone_visits := 0
+
+        if active
+            if not in_zone
+                in_zone     := true
+                zone_start  := b
+                zone_visits := visits
+                gap_count   := 0
+            else
+                zone_visits += visits
+                gap_count   := 0
+        else
+            if in_zone
+                if gap_count < i_merge
+                    gap_count   += 1
+                    zone_visits += visits
+                else
+                    z_top = lo + math.max(zone_start + 1, b - gap_count) * bucket_sz
+                    array.push(zone_lo,  lo + zone_start * bucket_sz)
+                    array.push(zone_hi,  z_top)
+                    array.push(zone_str, zone_visits)
+                    in_zone     := false
+                    gap_count   := 0
+                    zone_visits := 0
+
+    if in_zone
+        array.push(zone_lo,  lo + zone_start * bucket_sz)
+        array.push(zone_hi,  math.min(hi, lo + i_buckets * bucket_sz))
+        array.push(zone_str, zone_visits)
+
+    if i_debug
+        log.info('[{0}] ZONES extracted={1} | range=[{2}–{3}] | bucket_sz={4}',
+                 bar_index, array.size(zone_lo), math.round(lo, 3), math.round(hi, 3), math.round(bucket_sz, 5))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DRAW ZONES — shaded boxes extending to the right
+// ══════════════════════════════════════════════════════════════════════════════
+var box[]   drawn_boxes = array.new_box(0)
+var label[] zone_labels = array.new_label(0)
+
+if barstate.islast and enough_bars
+    int nb = array.size(drawn_boxes)
+    if nb > 0
+        for i = 0 to nb - 1
+            box.delete(array.get(drawn_boxes, i))
+    array.clear(drawn_boxes)
+
+    int nl = array.size(zone_labels)
+    if nl > 0
+        for i = 0 to nl - 1
+            label.delete(array.get(zone_labels, i))
+    array.clear(zone_labels)
+
+    int n = array.size(zone_lo)
+    if n > 0
+        for i = 0 to n - 1
+            zlo  = array.get(zone_lo,  i)
+            zhi  = array.get(zone_hi,  i)
+            zstr = array.get(zone_str, i)
+
+            if not f_visible(zstr)
+                continue
+
+            b = box.new(
+                  left         = bar_index - i_lookback,
+                  top          = zhi,
+                  right        = bar_index,
+                  bottom       = zlo,
+                  border_color = f_bd(zstr),
+                  border_width = 1,
+                  bgcolor      = f_bg(zstr),
+                  extend       = extend.right)
+            array.push(drawn_boxes, b)
+
+            if i_show_label
+                lbl = label.new(
+                      x         = bar_index,
+                      y         = (zhi + zlo) / 2.0,
+                      text      = f_tier(zstr) + ' · ' + str.tostring(zstr) + ' bars',
+                      color     = color.new(color.black, 100),
+                      textcolor = f_bd(zstr),
+                      size      = size.small,
+                      style     = label.style_label_left)
+                array.push(zone_labels, lbl)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SESSION FILTER
+// ══════════════════════════════════════════════════════════════════════════════
+// For DX (USD Index), default session is '' which means 24h.
+// When i_session is empty, treat all bars as in-session.
+in_session = i_session == '' ? true : not na(time(timeframe.period, i_session, 'America/New_York'))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXPERIMENTAL FILTER — pre-compute ATR once per bar (used in signal loop)
+// ══════════════════════════════════════════════════════════════════════════════
+_exp_atr_val = ta.atr(i_atr_period)
+_exp_atr_pct = _exp_atr_val / close * 100.0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STRATEGY STATE
+// ══════════════════════════════════════════════════════════════════════════════
+var float pending_zlo  = na
+var float pending_zhi  = na
+var int   pending_dir  = 0
+var int   pending_str  = 0
+var int   pending_confirm_count = 0
+
+var float last_fakeout_zlo = na
+var float last_fakeout_zhi = na
+var int   last_fakeout_bar = 0
+
+var float entry_zlo    = na
+var float entry_zhi    = na
+var int   entry_bar    = 0
+var float entry_price  = na
+var float entry_sl     = na
+var float entry_tp     = na
+var int   entry_dir    = 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log when a position closes (SL, TP, or FB)
+// ══════════════════════════════════════════════════════════════════════════════
+var int   prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and not na(entry_price)
+        bars_in = bar_index - entry_bar
+        raw_pnl = entry_dir == 1 ? (close - entry_price) : (entry_price - close)
+        hit_sl  = not na(entry_sl) and (entry_dir == 1 ? low  <= entry_sl : high >= entry_sl)
+        hit_tp  = not na(entry_tp) and (entry_dir == 1 ? high >= entry_tp : low  <= entry_tp)
+        exit_reason = hit_tp ? 'TP HIT' : hit_sl ? 'SL HIT' : 'CLOSED'
+        dir_txt = entry_dir == 1 ? 'LONG' : 'SHORT'
+        if i_debug
+            log.info('[{0}] EXIT {1} ({2}) | entry={3} close={4} SL={5} TP={6} | raw_pts={7} | bars={8} | zone=[{9}–{10}]',
+                     bar_index, dir_txt, exit_reason,
+                     math.round(entry_price, 3), math.round(close, 3),
+                     na(entry_sl) ? 'none' : str.tostring(math.round(entry_sl, 3)),
+                     na(entry_tp) ? 'none' : str.tostring(math.round(entry_tp, 3)),
+                     math.round(raw_pnl, 3), bars_in,
+                     math.round(entry_zlo, 3), math.round(entry_zhi, 3))
+        entry_price := na
+        entry_sl    := na
+        entry_tp    := na
+        entry_dir   := 0
+    prev_position_sign := cur_sign
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  FALSE BREAKOUT EXIT — check every bar while in a position
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and strategy.position_size != 0 and not na(entry_zlo)
+    bars_held = bar_index - entry_bar
+    if bars_held >= 1 and bars_held <= i_fb_bars and i_use_fb
+        re_entered_long  = strategy.position_size > 0 and close <= entry_zhi and close >= entry_zlo
+        re_entered_short = strategy.position_size < 0 and close >= entry_zlo and close <= entry_zhi
+        if re_entered_long
+            if i_debug
+                log.error('[{0}] FALSE BREAKOUT Long — re-entered zone [{1}–{2}] on bar {3} | close={4}',
+                          bar_index, math.round(entry_zlo, 3), math.round(entry_zhi, 3), bars_held, math.round(close, 3))
+            strategy.close('Long',  comment='FB Exit')
+            entry_zlo := na
+            entry_zhi := na
+        if re_entered_short
+            if i_debug
+                log.error('[{0}] FALSE BREAKOUT Short — re-entered zone [{1}–{2}] on bar {3} | close={4}',
+                          bar_index, math.round(entry_zlo, 3), math.round(entry_zhi, 3), bars_held, math.round(close, 3))
+            strategy.close('Short', comment='FB Exit')
+            entry_zlo := na
+            entry_zhi := na
+
+if barstate.isconfirmed and strategy.position_size == 0
+    entry_zlo := na
+    entry_zhi := na
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SIGNAL DETECTION + TRADE ENTRY
+// ══════════════════════════════════════════════════════════════════════════════
+if i_signals and barstate.isconfirmed and enough_bars
+    int n = array.size(zone_lo)
+
+    trigger_entry = false
+    trigger_dir   = 0
+    trigger_zlo   = float(na)
+    trigger_zhi   = float(na)
+    trigger_str   = 0
+
+    // ── Step 1: Resolve pending multi-bar confirmation ──────────────────────
+    if pending_dir != 0 and not na(pending_zlo) and not in_session
+        if i_debug
+            log.warning('[{0}] PENDING cleared — outside trading session', bar_index)
+        pending_zlo := na
+        pending_zhi := na
+        pending_dir := 0
+        pending_str := 0
+        pending_confirm_count := 0
+
+    if pending_dir != 0 and not na(pending_zlo)
+        confirmed_long  = pending_dir ==  1 and close > pending_zhi
+        confirmed_short = pending_dir == -1 and close < pending_zlo
+
+        if not confirmed_long and not confirmed_short
+            if i_debug
+                log.warning('[{0}] FAKEOUT {1} — price reversed back | close={2} zone=[{3}–{4}] | confirmed {5}/{6} bars',
+                            bar_index, pending_dir == 1 ? 'LONG' : 'SHORT',
+                            math.round(close, 3), math.round(pending_zlo, 3), math.round(pending_zhi, 3),
+                            pending_confirm_count, i_confirm_bars)
+            last_fakeout_zlo := pending_zlo
+            last_fakeout_zhi := pending_zhi
+            last_fakeout_bar := bar_index
+            pending_zlo := na
+            pending_zhi := na
+            pending_dir := 0
+            pending_str := 0
+            pending_confirm_count := 0
+        else
+            pending_confirm_count += 1
+            if i_debug
+                log.info('[{0}] CONFIRM {1} bar {2}/{3} | close={4} zone=[{5}–{6}]',
+                         bar_index, pending_dir == 1 ? 'LONG' : 'SHORT',
+                         pending_confirm_count, i_confirm_bars,
+                         math.round(close, 3), math.round(pending_zlo, 3), math.round(pending_zhi, 3))
+            if pending_confirm_count >= i_confirm_bars
+                trigger_entry := true
+                trigger_dir   := pending_dir
+                trigger_zlo   := pending_zlo
+                trigger_zhi   := pending_zhi
+                trigger_str   := pending_str
+                pending_zlo := na
+                pending_zhi := na
+                pending_dir := 0
+                pending_str := 0
+                pending_confirm_count := 0
+
+    // ── Step 2: Detect new breakouts ──────────────────────────────────────────
+    if n > 0 and pending_dir == 0 and not trigger_entry
+        bo_margin = i_bo_margin * bucket_sz
+
+        for i = 0 to n - 1
+            zlo  = array.get(zone_lo,  i)
+            zhi  = array.get(zone_hi,  i)
+            zstr = array.get(zone_str, i)
+
+            if zstr < i_min_signal
+                continue
+
+            if i_cooldown > 0 and not na(last_fakeout_zlo)
+                bars_since_fo = bar_index - last_fakeout_bar
+                zones_overlap = zlo <= last_fakeout_zhi and zhi >= last_fakeout_zlo
+                if zones_overlap and bars_since_fo <= i_cooldown
+                    if i_debug
+                        log.info('[{0}] COOLDOWN SKIP | zone=[{1}–{2}] | fakeout {3} bars ago (cooldown={4})',
+                                 bar_index, math.round(zlo, 3), math.round(zhi, 3), bars_since_fo, i_cooldown)
+                    continue
+
+            prev_inside = close[1] >= zlo and close[1] <= zhi
+
+            consol_ok = prev_inside
+            if consol_ok and i_min_consol > 1
+                for _c = 2 to i_min_consol
+                    if not (close[_c] >= zlo and close[_c] <= zhi)
+                        consol_ok := false
+                        break
+
+            break_above_pct = (close - zhi) / zhi * 100.0
+            break_below_pct = (zlo - close) / zlo * 100.0
+            min_break_ok_a  = i_min_break_pct <= 0.0 or break_above_pct >= i_min_break_pct
+            min_break_ok_b  = i_min_break_pct <= 0.0 or break_below_pct >= i_min_break_pct
+            broke_above = close > (zhi + bo_margin) and consol_ok and min_break_ok_a
+            broke_below = close < (zlo - bo_margin) and consol_ok and min_break_ok_b
+
+            if i_debug and not (broke_above or broke_below)
+                is_near = high >= zlo and low <= zhi
+                if is_near
+                    log.info('[{0}] Zone touched but no breakout | zone=[{1}–{2}] str={3} | c[1]={4} c={5} prev_inside={6} consol_ok={7} margin={8}',
+                             bar_index, math.round(zlo, 3), math.round(zhi, 3), zstr, math.round(close[1], 3), math.round(close, 3), prev_inside, consol_ok, math.round(bo_margin, 4))
+
+            if broke_above or broke_below
+                dir = broke_above ? 1 : -1
+                if i_debug
+                    log.info('[{0}] BREAKOUT {1} | zone=[{2}–{3}] str={4} | c[1]={5} c={6} | margin={7} | confirm_bars={8}',
+                             bar_index, dir == 1 ? '▲ LONG' : '▼ SHORT',
+                             math.round(zlo, 3), math.round(zhi, 3), zstr,
+                             math.round(close[1], 3), math.round(close, 3),
+                             math.round(bo_margin, 4), i_confirm_bars)
+
+                // ── Experimental filters ────────────────────────────────────
+                _exp_ok = true
+
+                if _exp_ok and i_use_trend
+                    _tref = close[i_trend_period]
+                    if (dir == 1 and close <= _tref) or (dir == -1 and close >= _tref)
+                        _exp_ok := false
+                        if i_debug
+                            log.info('[{0}] SKIP {1} — trend filter: close={2} tref[{3}]={4}',
+                                     bar_index, dir == 1 ? 'LONG' : 'SHORT',
+                                     math.round(close, 2), i_trend_period, math.round(_tref, 2))
+
+                if _exp_ok and i_use_atr_cap
+                    if _exp_atr_pct > i_atr_cap_pct
+                        _exp_ok := false
+                        if i_debug
+                            log.info('[{0}] SKIP — ATR cap: ATR={1}% > max={2}%',
+                                     bar_index, math.round(_exp_atr_pct, 3), i_atr_cap_pct)
+
+                if _exp_ok and i_use_zone_age
+                    _aged = close[i_zone_age_min]
+                    if _aged < zlo or _aged > zhi
+                        _exp_ok := false
+                        if i_debug
+                            log.info('[{0}] SKIP {1} — zone age: close[{2}]={3} not in zone [{4}–{5}]',
+                                     bar_index, dir == 1 ? 'LONG' : 'SHORT',
+                                     i_zone_age_min, math.round(_aged, 2),
+                                     math.round(zlo, 2), math.round(zhi, 2))
+
+                if not _exp_ok
+                    continue
+                // ─────────────────────────────────────────────────────────────
+
+                if i_confirm_bars > 0
+                    pending_zlo := zlo
+                    pending_zhi := zhi
+                    pending_dir := dir
+                    pending_str := zstr
+                    pending_confirm_count := 0
+                else
+                    trigger_entry := true
+                    trigger_dir   := dir
+                    trigger_zlo   := zlo
+                    trigger_zhi   := zhi
+                    trigger_str   := zstr
+
+    // ── Step 3: Execute trigger ──────────────────────────────────────────────
+    if trigger_entry
+        dir  = trigger_dir
+        zlo  = trigger_zlo
+        zhi  = trigger_zhi
+        zstr = trigger_str
+        tp   = float(na)
+        sl   = float(na)
+
+        if n > 0
+            if dir == 1
+                best = float(na)
+                for j = 0 to n - 1
+                    jlo  = array.get(zone_lo,  j)
+                    jstr = array.get(zone_str, j)
+                    if jstr >= i_min_signal and jlo > zhi and jlo > close
+                        if na(best) or jlo < best
+                            best := jlo
+                tp := best
+                sl := zlo
+
+                min_sl = close - (i_min_sl * syminfo.mintick)
+                if sl > min_sl
+                    sl := min_sl
+
+                if i_min_rr > 0.0
+                    risk = close - sl
+                    req_tp = close + (risk * i_min_rr)
+                    if na(tp) or tp < req_tp
+                        tp := req_tp
+            else
+                best = float(na)
+                for j = 0 to n - 1
+                    jhi  = array.get(zone_hi,  j)
+                    jstr = array.get(zone_str, j)
+                    if jstr >= i_min_signal and jhi < zlo and jhi < close
+                        if na(best) or jhi > best
+                            best := jhi
+                tp := best
+                sl := zhi
+
+                min_sl = close + (i_min_sl * syminfo.mintick)
+                if sl < min_sl
+                    sl := min_sl
+
+                if i_min_rr > 0.0
+                    risk = sl - close
+                    req_tp = close - (risk * i_min_rr)
+                    if na(tp) or tp > req_tp
+                        tp := req_tp
+
+        min_move     = close * i_min_tp_pct / 100.0
+        tp_too_close = not na(tp) and math.abs(tp - close) < min_move
+        is_same_dir  = (dir == 1 and strategy.position_size > 0) or (dir == -1 and strategy.position_size < 0)
+        is_reversal  = (dir == 1 and strategy.position_size < 0) or (dir == -1 and strategy.position_size > 0)
+        out_of_hours = not in_session
+        can_trade    = not tp_too_close and not is_same_dir and not out_of_hours
+
+        dir_txt  = dir == 1 ? 'LONG' : 'SHORT'
+        _t_risk  = dir == 1 ? close - sl : sl - close
+        _t_rwd   = na(tp) ? float(na) : dir == 1 ? tp - close : close - tp
+        _t_rr    = na(_t_rwd) ? float(na) : _t_rwd / _t_risk
+        if i_debug
+            log.info('[{0}] TRIGGER {1} | zone=[{2}–{3}] str={4} tier={5} | close={6} | SL={7} (risk={8}pts) | TP={9} (rwd={10}pts) | R:R={11} | tp_too_close={12} | reversal={13}',
+                     bar_index, dir_txt, math.round(zlo, 3), math.round(zhi, 3), zstr, f_tier(zstr),
+                     math.round(close, 3), math.round(sl, 3), math.round(_t_risk, 3),
+                     na(tp) ? 'none' : str.tostring(math.round(tp, 3)),
+                     na(_t_rwd) ? 'none' : str.tostring(math.round(_t_rwd, 3)),
+                     na(_t_rr)  ? 'none' : str.tostring(math.round(_t_rr, 3)),
+                     tp_too_close, is_reversal)
+
+        if tp_too_close
+            if i_debug
+                log.warning('[{0}] SKIP {1} — TP zone too close | tp={2} close={3} min_move={4}',
+                            bar_index, dir_txt, math.round(tp, 3), math.round(close, 3), math.round(min_move, 3))
+        else if is_same_dir
+            if i_debug
+                log.warning('[{0}] SKIP {1} — Already in same direction | position={2}',
+                            bar_index, dir_txt, strategy.position_size)
+        else if out_of_hours
+            if i_debug
+                log.warning('[{0}] SKIP {1} — Outside trading session',
+                            bar_index, dir_txt)
+
+        if can_trade
+            if dir == 1 and not i_trade_long
+                if i_debug
+                    log.warning('[{0}] SKIP LONG — long trading disabled', bar_index)
+            if dir == -1 and not i_trade_short
+                if i_debug
+                    log.warning('[{0}] SKIP SHORT — short trading disabled', bar_index)
+
+            if dir == 1 and i_trade_long
+                if i_debug
+                    _risk   = close - sl
+                    _reward = na(tp) ? float(na) : tp - close
+                    _rr     = na(_reward) ? float(na) : _reward / _risk
+                    _zones_txt = ''
+                    for _z = 0 to array.size(zone_lo) - 1
+                        _zl = array.get(zone_lo, _z)
+                        _zh = array.get(zone_hi, _z)
+                        _zs = array.get(zone_str, _z)
+                        _zones_txt := _zones_txt + '[' + str.tostring(math.round(_zl, 3)) + '–' + str.tostring(math.round(_zh, 3)) + ' s=' + str.tostring(_zs) + '] '
+                    log.info('[{0}] ENTRY LONG ▲{1} | close={2} | SL={3} ({4}pts) | TP={5} ({6}pts) | R:R={7} | tier={8} str={9} | zone=[{10}–{11}] | all_zones: {12}',
+                             bar_index, is_reversal ? ' (REVERSAL from SHORT)' : '',
+                             math.round(close, 3),
+                             math.round(sl, 3), math.round(_risk, 3),
+                             na(tp) ? 'none' : str.tostring(math.round(tp, 3)),
+                             na(_reward) ? 'none' : str.tostring(math.round(_reward, 3)),
+                             na(_rr) ? 'none' : str.tostring(math.round(_rr, 3)),
+                             f_tier(zstr), zstr,
+                             math.round(zlo, 3), math.round(zhi, 3), _zones_txt)
+                strategy.entry('Long',  strategy.long,
+                               comment='▲ ' + str.tostring(zstr) + ' bars')
+                if not na(tp)
+                    strategy.exit('Long Exit',  from_entry='Long',  stop=sl, limit=tp)
+                else
+                    strategy.exit('Long Exit',  from_entry='Long',  stop=sl)
+                entry_zlo   := zlo
+                entry_zhi   := zhi
+                entry_bar   := bar_index
+                entry_price := close
+                entry_sl    := sl
+                entry_tp    := tp
+                entry_dir   := 1
+                tp_txt = not na(tp) ? '\nTP ' + str.tostring(math.round(tp, 3)) : '\nTP –'
+                label.new(bar_index, low,
+                          '▲ LONG\nSL ' + str.tostring(math.round(sl, 3)) + tp_txt,
+                          color=col_long, textcolor=color.white,
+                          style=label.style_label_up, size=size.normal)
+
+            if dir == -1 and i_trade_short
+                if i_debug
+                    _risk   = sl - close
+                    _reward = na(tp) ? float(na) : close - tp
+                    _rr     = na(_reward) ? float(na) : _reward / _risk
+                    _zones_txt = ''
+                    for _z = 0 to array.size(zone_lo) - 1
+                        _zl = array.get(zone_lo, _z)
+                        _zh = array.get(zone_hi, _z)
+                        _zs = array.get(zone_str, _z)
+                        _zones_txt := _zones_txt + '[' + str.tostring(math.round(_zl, 3)) + '–' + str.tostring(math.round(_zh, 3)) + ' s=' + str.tostring(_zs) + '] '
+                    log.info('[{0}] ENTRY SHORT ▼{1} | close={2} | SL={3} ({4}pts) | TP={5} ({6}pts) | R:R={7} | tier={8} str={9} | zone=[{10}–{11}] | all_zones: {12}',
+                             bar_index, is_reversal ? ' (REVERSAL from LONG)' : '',
+                             math.round(close, 3),
+                             math.round(sl, 3), math.round(_risk, 3),
+                             na(tp) ? 'none' : str.tostring(math.round(tp, 3)),
+                             na(_reward) ? 'none' : str.tostring(math.round(_reward, 3)),
+                             na(_rr) ? 'none' : str.tostring(math.round(_rr, 3)),
+                             f_tier(zstr), zstr,
+                             math.round(zlo, 3), math.round(zhi, 3), _zones_txt)
+                strategy.entry('Short', strategy.short,
+                               comment='▼ ' + str.tostring(zstr) + ' bars')
+                if not na(tp)
+                    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+                else
+                    strategy.exit('Short Exit', from_entry='Short', stop=sl)
+                entry_zlo   := zlo
+                entry_zhi   := zhi
+                entry_bar   := bar_index
+                entry_price := close
+                entry_sl    := sl
+                entry_tp    := tp
+                entry_dir   := -1
+                tp_txt = not na(tp) ? '\nTP ' + str.tostring(math.round(tp, 3)) : '\nTP –'
+                label.new(bar_index, high,
+                          '▼ SHORT\nSL ' + str.tostring(math.round(sl, 3)) + tp_txt,
+                          color=col_short, textcolor=color.white,
+                          style=label.style_label_down, size=size.normal)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  PIVOT REFERENCE LINES (visual only)
+// ══════════════════════════════════════════════════════════════════════════════
+ph = fixnan(ta.pivothigh(10, 10)[1])
+pl = fixnan(ta.pivotlow (10, 10)[1])
+ph_color = ta.change(ph) != 0 ? color(na) : color.new(color.red,  75)
+pl_color = ta.change(pl) != 0 ? color(na) : color.new(color.blue, 75)
+plot(ph, color=ph_color, linewidth=1, offset=-(10+1), title='Pivot High Ref')
+plot(pl, color=pl_color, linewidth=1, offset=-(10+1), title='Pivot Low Ref')

@@ -1,0 +1,62 @@
+{
+  "generated_at": "2026-11-21T03:00:02.487452+00:00",
+  "method": "rule-based",
+  "signals": {
+    "CVSA": {
+      "action": "SELL",
+      "health": 2,
+      "counts": {
+        "falsified": 4,
+        "broken": 0,
+        "weakening": 0,
+        "holding": 0,
+        "red_line_breaches": 0,
+        "method": "rule-based"
+      },
+      "trigger": "thesis_review",
+      "ts": "2026-11-21T03:00:02.536510+00:00"
+    },
+    "DECK": {
+      "action": "SELL",
+      "health": 2,
+      "counts": {
+        "falsified": 4,
+        "broken": 0,
+        "weakening": 0,
+        "holding": 0,
+        "red_line_breaches": 0,
+        "method": "rule-based"
+      },
+      "trigger": "thesis_review",
+      "ts": "2026-11-21T03:00:02.537655+00:00"
+    },
+    "G": {
+      "action": "SELL",
+      "health": 2,
+      "counts": {
+        "falsified": 4,
+        "broken": 0,
+        "weakening": 0,
+        "holding": 0,
+        "red_line_breaches": 0,
+        "method": "rule-based"
+      },
+      "trigger": "thesis_review",
+      "ts": "2026-11-21T03:00:02.565848+00:00"
+    },
+    "LRN": {
+      "action": "SELL",
+      "health": 2,
+      "counts": {
+        "falsified": 4,
+        "broken": 0,
+        "weakening": 0,
+        "holding": 0,
+        "red_line_breaches": 0,
+        "method": "rule-based"
+      },
+      "trigger": "thesis_review",
+      "ts": "2026-11-21T03:00:02.586351+00:00"
+    }
+  }
+}

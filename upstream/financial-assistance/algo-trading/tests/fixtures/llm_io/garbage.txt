@@ -1,0 +1,1 @@
+This is not JSON at all. The model went rogue and produced prose instead of structured output. No braces, no quotes, just rambling about the market.

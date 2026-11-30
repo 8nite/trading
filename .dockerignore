@@ -1,0 +1,22 @@
+node_modules
+.next
+.git
+*.md
+memory
+graphify-out
+.env.local
+DetailedStatement.htm
+*.mq4
+backtest-ledger.csv
+# Vendored subsystem trees carry stray embedded DB data dirs (root-owned,
+# unreadable) that break the build-context sender — never needed by the image.
+**/.mongodata
+**/.mongodb
+# Vendored subsystem trees are NOT part of the standalone dashboard image;
+# their Python venvs / nested node_modules / data files alone exceeded 4GB
+# of build-context transfer (2026-11-27). Exclude the heavy artifacts only.
+**/.venv
+**/node_modules
+**/*.db
+**/*.sqlite
+**/*.parquet

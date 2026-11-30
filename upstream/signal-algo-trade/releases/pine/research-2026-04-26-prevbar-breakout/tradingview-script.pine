@@ -1,0 +1,68 @@
+//@version=6
+strategy('Prev Bar H/L Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// Pure price action: if this close exceeds previous bar's high → long
+// If this close falls below previous bar's low → short
+// Minimal filters to avoid noise
+
+var string GRP1 = 'Entry'
+i_long  = input.bool(true, 'Trade Longs', group=GRP1)
+i_short = input.bool(true, 'Trade Shorts', group=GRP1)
+i_min_break_pct = input.float(0.10, 'Min Breakout Distance (%)', group=GRP1, minval=0.0, step=0.01)
+
+var string GRP2 = 'Risk'
+i_sl_pct = input.float(0.50, 'Stop Loss (%)', group=GRP2, minval=0.1, step=0.05)
+i_tp_pct = input.float(1.0, 'Take Profit (%)', group=GRP2, minval=0.2, step=0.1)
+
+var string GRP3 = 'Filter'
+i_use_body_filter = input.bool(true, 'Body Confirmation', group=GRP3,
+               tooltip='Require the breakout candle body to be in the direction of the signal.')
+i_use_trend_filter = input.bool(false, 'EMA Trend Filter', group=GRP3)
+i_ema_len = input.int(200, 'EMA Length', group=GRP3, minval=50)
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Debug', group=GRP4)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+ema_val = ta.ema(close, i_ema_len)
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+prev_high = high[1]
+prev_low  = low[1]
+
+break_above_pct = (close - prev_high) / prev_high * 100.0
+break_below_pct = (prev_low - close) / prev_low * 100.0
+
+break_above = close > prev_high and (i_min_break_pct <= 0.0 or break_above_pct >= i_min_break_pct)
+break_below = close < prev_low  and (i_min_break_pct <= 0.0 or break_below_pct >= i_min_break_pct)
+
+body_ok_long  = not i_use_body_filter or close >= open
+body_ok_short = not i_use_body_filter or close <= open
+
+trend_ok_long  = not i_use_trend_filter or close > ema_val
+trend_ok_short = not i_use_trend_filter or close < ema_val
+
+// ── Entry ────────────────────────────────────────────────────────────────────
+if i_long and break_above and body_ok_long and trend_ok_long
+    sl = close * (1.0 - i_sl_pct / 100.0)
+    tp = close * (1.0 + i_tp_pct / 100.0)
+    if i_debug
+        log.info('PBR LONG | close={0} prev_high={1} sl={2} tp={3}',
+                 math.round(close, 2), math.round(prev_high, 2), math.round(sl, 2), math.round(tp, 2))
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+
+if i_short and break_below and body_ok_short and trend_ok_short
+    sl = close * (1.0 + i_sl_pct / 100.0)
+    tp = close * (1.0 - i_tp_pct / 100.0)
+    if i_debug
+        log.info('PBR SHORT | close={0} prev_low={1} sl={2} tp={3}',
+                 math.round(close, 2), math.round(prev_low, 2), math.round(sl, 2), math.round(tp, 2))
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)

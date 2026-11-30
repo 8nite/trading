@@ -1,0 +1,17 @@
+//@version=6
+strategy('BTCUSD Simple Candle Direction H1', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// Dead-simple: enter on direction of candle, exit on reversal
+if close > open
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=low * 0.99, limit=close * 1.02)
+
+if close < open
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=high * 1.01, limit=close * 0.98)

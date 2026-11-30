@@ -1,0 +1,32 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local data & runtime artifacts
+polymarket.db
+polymarket.db-shm
+polymarket.db-wal
+*.pid
+system_status.json
+logs/
+graphify-out/
+prediction_memory/
+.mirofish-polymarket/
+
+# Stray evidence screenshots (mission evidence lives outside the repo;
+# pattern catches artifacts like VAL-UI-008-wallet-panel-t0-fullpage.png)
+/VAL-*-fullpage.png
+/cross*.png
+
+# Vendored third-party project (has its own upstream repo)
+mirofish/
+
+# Environment & secrets
+.env
+*.key
+
+# OS / editor
+.DS_Store
+.pytest_cache/

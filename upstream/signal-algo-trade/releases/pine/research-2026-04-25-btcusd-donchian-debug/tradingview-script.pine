@@ -1,0 +1,23 @@
+//@version=6
+strategy('BTCUSD Donchian Debug H1', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+upper_band = ta.highest(high, 20)
+lower_band = ta.lowest(low, 20)
+ema_val    = ta.ema(close, 50)
+atr_val    = ta.atr(14)
+
+log.info('bar=' + str.tostring(bar_index) + ' close=' + str.tostring(close) + ' ub=' + str.tostring(upper_band) + ' lb=' + str.tostring(lower_band) + ' ema=' + str.tostring(ema_val) + ' atr=' + str.tostring(atr_val))
+
+if close > upper_band[1]
+    log.info('BREAKOUT LONG')
+    strategy.entry('Long', strategy.long)
+
+if close < lower_band[1]
+    log.info('BREAKOUT SHORT')
+    strategy.entry('Short', strategy.short)

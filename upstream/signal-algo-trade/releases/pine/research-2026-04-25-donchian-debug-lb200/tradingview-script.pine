@@ -1,0 +1,26 @@
+//@version=6
+strategy('Donchian Debug Long LB', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+upper = ta.highest(high, 200)
+lower = ta.lowest(low, 200)
+
+long_break  = close > upper[1]
+short_break = close < lower[1]
+
+log.info('bar=' + str.tostring(bar_index) + ' close=' + str.tostring(close) + ' upper=' + str.tostring(upper) + ' long_break=' + str.tostring(long_break))
+
+if long_break
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=lower[1], limit=close + (close - lower[1]) * 2.0)
+    log.info('LONG ENTRY at ' + str.tostring(close))
+
+if short_break
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=upper[1], limit=close - (upper[1] - close) * 2.0)
+    log.info('SHORT ENTRY at ' + str.tostring(close))

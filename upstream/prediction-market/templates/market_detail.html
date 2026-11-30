@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Market Detail</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <a href="/" class="back-link">← Back to Dashboard</a>
+        <h1 id="market-question">Loading...</h1>
+        <div id="market-meta" class="market-meta"></div>
+
+        <div class="detail-grid">
+            <!-- AI Prediction Panel -->
+            <div id="prediction-panel" class="detail-card full-width">
+                <div class="prediction-header">
+                    <h3>🤖 AI Prediction</h3>
+                    <button id="predict-btn" class="btn-predict" onclick="triggerPrediction()">Run Prediction</button>
+                </div>
+                <div id="prediction-content">
+                    <p class="muted">No prediction yet. Click "Run Prediction" to generate one using DeepSeek V4 Pro.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>const MARKET_ID = "{{ market_id }}";</script>
+    <script src="/static/js/market_detail.js"></script>
+</body>
+</html>

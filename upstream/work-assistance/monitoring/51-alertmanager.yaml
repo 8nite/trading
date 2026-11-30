@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: alertmanager
+  template:
+    metadata:
+      labels:
+        app: alertmanager
+    spec:
+      containers:
+      - name: alertmanager
+        image: prom/alertmanager:v0.28.1
+        args:
+        - --config.file=/etc/alertmanager/alertmanager.yml
+        - --storage.path=/alertmanager
+        - --data.retention=120h
+        ports:
+        - containerPort: 9093
+          name: web
+        resources:
+          requests: {cpu: 25m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 256Mi}
+        livenessProbe:
+          httpGet: {path: /-/healthy, port: 9093}
+          initialDelaySeconds: 20
+          periodSeconds: 30
+          timeoutSeconds: 5
+        readinessProbe:
+          httpGet: {path: /-/ready, port: 9093}
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+        volumeMounts:
+        - {mountPath: /etc/alertmanager, name: config}
+        - {mountPath: /etc/alertmanager/telegram, name: telegram, readOnly: true}
+        - {mountPath: /alertmanager, name: data}
+      volumes:
+      - configMap: {name: alertmanager-config}
+        name: config
+      - secret: {secretName: alertmanager-telegram, items: [{key: bot-token, path: bot-token}]}
+        name: telegram
+      - emptyDir: {}
+        name: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: monitoring
+spec:
+  selector:
+    app: alertmanager
+  ports:
+  - name: web
+    port: 9093
+    targetPort: 9093

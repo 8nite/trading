@@ -1,0 +1,72 @@
+//@version=6
+strategy('NR7 Contraction Breakout v2', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// NR7 with multi-bar lookahead: after the narrowest range bar, watch the 
+// next N bars for a breakout in either direction.
+
+var string GRP1 = 'Contraction'
+i_nr_period = input.int(7, 'NR Period', group=GRP1, minval=4, maxval=20)
+i_lookahead  = input.int(3, 'Lookahead (bars)', group=GRP1, minval=1, maxval=10)
+
+var string GRP2 = 'Entry'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP2)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP2)
+
+var string GRP3 = 'Risk'
+i_sl_ratio = input.float(1.0, 'SL (× NR range)', group=GRP3, minval=0.5, maxval=3.0, step=0.5)
+i_tp_ratio = input.float(2.0, 'TP (× NR range)', group=GRP3, minval=1.0, maxval=5.0, step=0.5)
+
+// ── Contraction Detection ───────────────────────────────────────────────────
+bar_range = high - low
+nr_range  = ta.lowest(bar_range, i_nr_period)
+is_nr     = bar_range <= nr_range and bar_range > 0.0
+
+// ── Lookback for NR events within last N bars ──────────────────────────────
+// Check if any of the last i_lookahead bars was an NR bar
+nr_high_broke = false
+nr_low_broke = false
+float nr_high_val = na
+float nr_low_val = na
+float nr_range_val = na
+
+for lookback = 1 to i_lookahead
+    if is_nr[lookback]
+        _nr_high = high[lookback]
+        _nr_low  = low[lookback]
+        _nr_rng  = bar_range[lookback]
+        
+        // Check if close has broken above the NR bar's high
+        if close > _nr_high
+            nr_high_broke := true
+            nr_high_val := _nr_high
+            nr_low_val  := _nr_low
+            nr_range_val := _nr_rng
+            break
+        
+        // Check if close has broken below the NR bar's low
+        if close < _nr_low
+            nr_low_broke := true
+            nr_high_val := _nr_high
+            nr_low_val  := _nr_low
+            nr_range_val := _nr_rng
+            break
+
+// ── Entry ───────────────────────────────────────────────────────────────────
+if barstate.isconfirmed and strategy.position_size == 0
+    if nr_high_broke and i_trade_long
+        sl = close - nr_range_val * i_sl_ratio
+        tp = close + nr_range_val * i_tp_ratio
+        strategy.entry('Long', strategy.long)
+        strategy.exit('L Exit', from_entry='Long', stop=sl, limit=tp)
+    
+    if nr_low_broke and i_trade_short
+        sl = close + nr_range_val * i_sl_ratio
+        tp = close - nr_range_val * i_tp_ratio
+        strategy.entry('Short', strategy.short)
+        strategy.exit('S Exit', from_entry='Short', stop=sl, limit=tp)

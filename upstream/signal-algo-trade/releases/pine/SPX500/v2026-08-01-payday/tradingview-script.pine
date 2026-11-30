@@ -1,0 +1,151 @@
+// SPX500 Payday Anomaly — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — one 1-day hold per month around the 15th
+// Commission: cash_per_contract, $2.05 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (payday-anomaly.py)
+//   Reference: Social-Science Research Network #3257064
+//   Reported Sharpe 0.269, daily cadence, ~12 trades/yr, 1-day hold each.
+//
+// SPX500 Payday Anomaly — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: US equities have a small but consistent positive drift on the
+// 15th of each month (or the prior business day if the 15th falls on a weekend).
+// The effect is attributed to automatic payroll-SPED 401(k) deductions hitting
+// the market mid-month. Long-only, 1-day hold, ~12 trades per year.
+//
+// SIGNAL RULES
+//   Entry    = on payday (15th; Sat→Fri 14th, Sun→Fri 13th) at market close
+//   Exit     = next trading day at market close (1-day hold)
+//   Filter   = session filter (defaults to US equity hours — critical here
+//              since SPX500 follows US session calendar)
+//
+// Current default config (canonical, no optimization applied)
+//   Payday=15 | US equity session | Long only | 1-day hold
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Payday Anomaly — SPX500', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Payday'
+i_payday_day = input.int(15, 'Payday Day of Month', minval=1, maxval=31, group=GRP1,
+               tooltip='Canonical = 15. The SSRN paper identifies mid-month payday inflows as the edge source.')
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP1,
+               tooltip='Disable to mark paydays without trading.')
+
+var string GRP2 = 'Session'
+i_session = input.session('0930-1600:12345', 'Trading Session (ET)', group=GRP2,
+            tooltip='US equity hours (Mon–Fri 0930–1600 ET). REQUIRED for SPX500 — payday only fires during equity session. Callback-model: entry at session close, exit at next session close.')
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3,
+          tooltip='Log one ENTRY line per trade (~12/year) plus SKIP lines for each payday evaluation.')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STRATEGY STATE
+// ══════════════════════════════════════════════════════════════════════════════
+var int   hold_count  = 0         // bars remaining to hold (1-day = 1 bar on daily)
+var int   payday_year = 0         // track which year-month we last evaluated
+var int   payday_month = 0
+var int   last_trade_month = 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  PAYDAY CALENDAR — compute the actual trading payday for this month
+// ══════════════════════════════════════════════════════════════════════════════
+cur_year  = year(time)
+cur_month = month(time)
+cur_day   = dayofmonth(time)
+cur_dow   = dayofweek(time)       // 1=Sun 2=Mon … 7=Sat
+month_changed = month(time) != month(time[1]) and not na(time[1])
+
+// Determine if today is the payday trading day for this calendar month.
+// The academic rule: trade on the 15th. If 15th is Sat → Fri 14th. If Sun → Fri 13th.
+// We evaluate: is today the target day?
+is_target_15 = cur_day == i_payday_day
+is_target_14 = false
+is_target_13 = false
+
+// We need to know if the 15th IS a weekend for THIS month. We can only determine
+// that on the actual 15th bar (or by computing ahead of time).
+// Simpler approach: each day, compute what the 15th's weekday would be.
+// dayofweek on the 15th bar tells us. But we can also compute:
+// dow_of_15 = (cur_dow - cur_day + 15 + 7*100) % 7 + 1 ... that's complex.
+//
+// Pragmatic approach: trade on the 15th. If the 15th bar does not exist (weekend),
+// we never reach it. So we also check 14th (for Sat-15th) and 13th (for Sun-15th).
+// We do this by checking if the payday falls on a day that doesn't generate a bar.
+
+// On the 13th bar: check if the 15th is Sunday. 15-13 = 2 days from now. If today
+// is Friday (dow=6), then 2 days from now is Sunday (dow=1). So 13th is Friday
+// and 15th is Sunday → trade on 13th.
+// On the 14th bar: check if the 15th is Saturday. If today is Friday (dow=6),
+// tomorrow (15th) is Saturday (dow=7). So trade on 14th.
+
+is_payday_13 = cur_day == 13 and cur_dow == 6           // 13th is Fri → 15th is Sun → trade 13th
+is_payday_14 = cur_day == 14 and cur_dow == 6           // 14th is Fri → 15th is Sat → trade 14th
+is_payday_15 = cur_day == 15 and cur_dow >= 2 and cur_dow <= 6  // 15th is Mon–Fri → trade 15th
+
+is_payday = is_payday_13 or is_payday_14 or is_payday_15
+in_session = not na(time(timeframe.period, i_session))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  PAYDAY ENTRY — once per month
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and is_payday and in_session and i_trade_long
+    if cur_month != last_trade_month and strategy.position_size == 0
+        strategy.entry('Long', strategy.long,
+                       comment='▲ Payday')
+        label.new(bar_index, low,
+                  '▲ PAYDAY\n' + str.tostring(cur_year) + '-' + str.tostring(cur_month, '00') + '-' + str.tostring(cur_day, '00'),
+                  color=col_long, textcolor=color.white,
+                  style=label.style_label_up, size=size.small)
+        hold_count := 0
+        last_trade_month := cur_month
+        payday_year := cur_year
+        payday_month := cur_month
+        if i_debug
+            log.info('[{0}] ENTRY LONG ▲ PAYDAY | close={1} | day={2}',
+                     bar_index, math.round(close, 2),
+                     str.tostring(cur_year) + '-' + str.tostring(cur_month, '00') + '-' + str.tostring(cur_day, '00'))
+    else if i_debug and strategy.position_size != 0
+        log.info('[{0}] SKIP — already in position on payday', bar_index)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  PAYDAY EXIT — next trading bar (1-day hold)
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and strategy.position_size > 0
+    if hold_count <= 0
+        strategy.close('Long', comment='▼ Payday')
+        if i_debug
+            entry_pnl = close - strategy.position_avg_price
+            log.info('[{0}] EXIT LONG ▼ PAYDAY | close={1} avg_entry={2} pnl={3} | 1-day hold',
+                     bar_index, math.round(close, 2),
+                     math.round(strategy.position_avg_price, 2),
+                     math.round(entry_pnl, 2))
+        hold_count := 0
+    else
+        hold_count := hold_count - 1
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log position closes (for debugging)
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

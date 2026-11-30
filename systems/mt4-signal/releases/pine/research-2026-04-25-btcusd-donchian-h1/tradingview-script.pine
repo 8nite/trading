@@ -1,0 +1,55 @@
+//@version=6
+strategy('BTCUSD Donchian Breakout H1', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ── Inputs ───────────────────────────────────────────────────────────────────
+var string GRP1 = 'Donchian Channel'
+i_donch_len = input.int(20, 'Donchian Length (bars)', minval=5, maxval=100, group=GRP1)
+i_use_trend = input.bool(true, 'Use EMA trend filter', group=GRP1)
+i_ema_len   = input.int(50, 'EMA Length', minval=20, maxval=200, group=GRP1)
+
+var string GRP2 = 'Risk'
+i_atr_period = input.int(14, 'ATR Period', minval=5, maxval=50, group=GRP2)
+i_sl_mult    = input.float(2.0, 'SL Multiplier (× ATR)', minval=0.5, maxval=5.0, step=0.5, group=GRP2)
+i_tp_mult    = input.float(3.0, 'TP Multiplier (× ATR)', minval=0.5, maxval=10.0, step=0.5, group=GRP2)
+
+var string GRP3 = 'Direction'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP3)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP3)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+upper_band = ta.highest(high, i_donch_len)
+lower_band = ta.lowest(low, i_donch_len)
+ema_val    = ta.ema(close, i_ema_len)
+atr_val    = ta.atr(i_atr_period)
+
+plot(upper_band, color=color.new(color.red, 0), title='Donchian Upper')
+plot(lower_band, color=color.new(color.green, 0), title='Donchian Lower')
+plot(ema_val, color=color.new(color.blue, 0), title='EMA')
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+// Breakout: close above upper band (long) or below lower band (short)
+break_long  = close > upper_band[1]
+break_short = close < lower_band[1]
+
+// Trend filter: only long when price > EMA, only short when price < EMA
+trend_ok_long  = not i_use_trend or close > ema_val
+trend_ok_short = not i_use_trend or close < ema_val
+
+// ── Entry ────────────────────────────────────────────────────────────────────
+if break_long and trend_ok_long and i_trade_long
+    sl = close - (atr_val * i_sl_mult)
+    tp = close + (atr_val * i_tp_mult)
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+
+if break_short and trend_ok_short and i_trade_short
+    sl = close + (atr_val * i_sl_mult)
+    tp = close - (atr_val * i_tp_mult)
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)

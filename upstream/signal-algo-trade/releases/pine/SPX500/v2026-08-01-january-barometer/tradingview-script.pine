@@ -1,0 +1,173 @@
+// SPX500 January Barometer — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — one decision per year (enter Jan, decide Feb, hold/exit)
+// Commission: cash_per_contract, $2.05 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (january-barometer.py)
+//   Reference: Social-Science Research Network #1436516
+//   Reported Sharpe 0.365, monthly check, SPY. "As January goes, so goes the year."
+//   One trade decision per year — low sample, high variance. NOT for isolated use.
+//
+// ⚠ RESEARCH — this file lives in releases/pine/, not signal-api/strategy/, because
+//   SPX500 is already taken by payday anomaly. To activate: copy to signal-api/strategy/
+//   as the only SPX500 file, or rename to shadow the current active script.
+//
+// January Barometer — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: The direction of US equity returns in January predicts the
+// direction for the rest of the year. If January returns are positive, hold
+// equities for the full year. If negative, go to cash (T-bills, BIL, or flat).
+// One single decision per year. ~12 observations in a decade-long backtest.
+//
+// SIGNAL RULES
+//   Entry    = first trading day of January → go long
+//   Decision = at Jan→Feb month change → check January return
+//   Hold     = if Jan return > 0 → stay long through November
+//   Cash     = if Jan return ≤ 0 → close, stay flat until next January
+//   Reset    = December → close any position, prepare for new barometer
+//
+// CAVEAT: extremely low sample size (~12 trades per decade). The strategy has
+//   known false-positive risk from one or two outlier Januaries. Use as a
+//   regime/bias filter overlaid on another strategy, not as a standalone.
+//
+// Current default config (canonical, no optimization applied)
+//   Long only | US equity session | Jan→Nov hold | Dec cash
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('January Barometer — SPX500', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Barometer'
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP1,
+               tooltip='Standard barometer is long-only. Go to cash on negative January.')
+
+var string GRP2 = 'Session'
+i_session = input.session('0930-1600:12345', 'Trading Session (ET)', group=GRP2,
+            tooltip='US equity hours. Required — SPX500 trades only during equity session.')
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3,
+          tooltip='Logs one ENTRY line per year + one DECISION line per February. ~2 lines/year total.')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+col_info  = color.new(color.yellow, 60)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  STRATEGY STATE (one-decision-per-year machine)
+// ══════════════════════════════════════════════════════════════════════════════
+var int   jan_year       = 0      // year we last entered in January
+var float jan_start      = na     // SPX500 price at January entry
+var float jan_return     = 0.0    // computed Jan return (updated in Feb)
+var bool  jan_positive   = false  // decision: was January up?
+var bool  jan_decided    = false  // have we already decided this year?
+var bool  year_cash      = false  // go-to-cash mode after negative Jan
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CALENDAR
+// ══════════════════════════════════════════════════════════════════════════════
+cur_year        = year(time)
+cur_month       = month(time)
+month_changed   = ta.change(time('M')) != 0 and not na(time('M'))
+month_same      = not month_changed
+in_session      = not na(time(timeframe.period, i_session))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  JANUARY — enter long, track price
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and cur_month == 1 and in_session
+    // New year reset — first Jan bar of a new year
+    if cur_year != jan_year
+        jan_year     := cur_year
+        jan_decided  := false
+        jan_positive := false
+        year_cash    := false
+        jan_start    := close
+
+        if i_trade_long and strategy.position_size == 0
+            strategy.entry('Long', strategy.long,
+                           comment='▲ Jan Bar')
+            label.new(bar_index, low,
+                      '▲ JAN\n' + str.tostring(cur_year),
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY LONG ▲ JAN BAROMETER | year={1} close={2}',
+                         bar_index, cur_year, math.round(close, 2))
+
+    // Track last January close (clobbered each bar — last value = Jan 31 close)
+    jan_start := close
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  FEBRUARY — evaluate January return, make the year's only decision
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and cur_month == 2 and not jan_decided and month_changed and in_session
+    if not na(jan_start) and jan_year == cur_year
+        jan_return   := (close[1] - jan_start) / jan_start
+        jan_positive := jan_return > 0
+        jan_decided  := true
+
+        if jan_positive
+            label.new(bar_index, low,
+                      '▲ JAN+\n' + str.tostring(math.round(jan_return * 100, 1)) + '%\nHOLD YEAR',
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] DECISION ▲ JAN POSITIVE | ret={1}% | HOLD through year',
+                         bar_index, math.round(jan_return * 100, 2))
+        else
+            year_cash := true
+            label.new(bar_index, high,
+                      '▼ JAN-\n' + str.tostring(math.round(jan_return * 100, 1)) + '%\nCASH YEAR',
+                      color=col_short, textcolor=color.white,
+                      style=label.style_label_down, size=size.small)
+            if strategy.position_size > 0
+                strategy.close('Long', comment='▼ Jan Neg')
+            if i_debug
+                log.warning('[{0}] DECISION ▼ JAN NEGATIVE | ret={1}% | CASH for rest of {2}',
+                            bar_index, math.round(jan_return * 100, 2), cur_year)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  MARCH–NOVEMBER — hold if barometer is positive, sit cash if negative
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and cur_month >= 3 and cur_month <= 11 and in_session
+    if jan_positive and not year_cash and strategy.position_size == 0
+        // Re-enter if position was closed for some reason (e.g., stop loss)
+        if i_trade_long
+            strategy.entry('Long', strategy.long,
+                           comment='▲ Bar Hold')
+            if i_debug
+                log.info('[{0}] RE-ENTRY LONG ▲ BAROMETER | re-establishing year hold', bar_index)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DECEMBER — close position, prepare for next barometer cycle
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and cur_month == 12 and in_session
+    if strategy.position_size > 0
+        strategy.close('Long', comment='▼ Year End')
+        if i_debug
+            year_pnl = close - strategy.position_avg_price
+            log.info('[{0}] EXIT LONG ▼ YEAR END {1} | close={2} pnl={3} | jan_ret={4}%',
+                     bar_index, cur_year, math.round(close, 2),
+                     math.round(year_pnl, 2), math.round(jan_return * 100, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log when position closes (for debugging)
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

@@ -1,0 +1,159 @@
+// WTI (US Light Crude Oil) — SMA-210 Trend Gate (Faber) — Strategy
+// TIMEFRAME: Daily — checks 210-bar SMA once per month
+// Commission: percent, 0.04% / Slippage: 0 / WTI at ~$68
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (asset-class-trend-following.py)
+//   Reference: Faber (2007), "A Quantitative Approach to Tactical Asset Allocation"
+//   Reported Sharpe 0.502, monthly rebalance, 5-ETF universe reduced to single-symbol.
+//
+// SMA-210 Trend Gate (Faber) — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: Hold the instrument only while it trades above its 10-month
+// (210-day) simple moving average. When price drops below the 210-SMA, sit in
+// cash until the next monthly evaluation. This is the canonical "Faber model"
+// for any single instrument — one of the oldest and simplest trend-following
+// strategies, proven across asset classes.
+//
+// SIGNAL RULES
+//   Entry    = once per month (first bar of month), go long if close > SMA(210)
+//   Exit     = at monthly bar, close position if close < SMA(210)
+//   Cash     = no position held when price is below SMA-210 (avoids drawdowns)
+//   Filter   = optional session filter (i_session)
+//
+// WHY ONLY MONTHLY: intra-month SMA crosses generate excessive whipsaws. Faber
+// showed the monthly evaluation cadence is load-bearing — checking daily kills
+// the strategy. The 10-month lookback is too slow for daily reactiveness.
+//
+// Current default config (canonical Faber, no optimization applied)
+//   Period=210 (10 months × 21 trading days) | Long only | Session='' (24h)
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('SMA-210 Trend Gate — WTI', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.04,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=2)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Trend'
+i_sma_period = input.int(210, 'SMA Period (bars)', minval=50, maxval=500, group=GRP1,
+               tooltip='Canonical Faber = 210 (10 months × 21 trading days). Shorter = more responsive but more whipsaws. Longer = slower, fewer trades.')
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP1,
+               tooltip='Standard Faber is long-only (go to cash when below SMA). Disable to run SMA-only as a visual filter without trading.')
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP1,
+                tooltip='REWORK 2026-08-01: below SMA → short instead of cash. WTI prod strategy is shorts-only, so the bear leg may be where the edge is.')
+
+var string GRP2 = 'Session'
+i_session = input.session('', 'Trading Session (ET)', group=GRP2,
+            tooltip='Leave empty for 24h (commodity/futures). For equity-only: "0930-1600:12345". The monthly evaluation only fires within session hours.')
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3,
+          tooltip='Log each monthly evaluation (ENTRY/HOLD/EXIT/CASH) to the console. Minimal volume — once per month.')
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime,   0)
+col_short = color.new(color.red,    0)
+col_sma   = color.new(color.yellow, 50)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INDICATORS
+// ══════════════════════════════════════════════════════════════════════════════
+sma       = ta.sma(close, i_sma_period)
+above_sma = close > sma and not na(sma)
+plot(sma, 'SMA-' + str.tostring(i_sma_period), color=col_sma, linewidth=2)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TREND GATE — evaluate once per calendar month
+// ══════════════════════════════════════════════════════════════════════════════
+month_changed = month(time) != prev_month_track and not na(time)
+var int prev_month_track = 0
+if barstate.isconfirmed and month_changed
+    prev_month_track := month(time)
+in_session    = not na(time(timeframe.period, i_session))
+
+if barstate.isconfirmed and month_changed and in_session
+    if above_sma and i_trade_long
+        pos = strategy.position_size
+        if pos == 0
+            strategy.entry('Long', strategy.long,
+                           comment='▲ TREND')
+            label.new(bar_index, low,
+                      '▲ LONG\n' + str.tostring(math.round(sma, 2)),
+                      color=col_long, textcolor=color.white,
+                      style=label.style_label_up, size=size.small)
+            if i_debug
+                log.info('[{0}] ENTRY LONG ▲ | close={1} SMA={2} | above by {3}%',
+                         bar_index, math.round(close, 2), math.round(sma, 2),
+                         math.round((close - sma) / sma * 100, 2))
+        else if pos < 0
+            strategy.close('Short', comment='▲ SMA CROSS')
+            if i_debug
+                log.warning('[{0}] EXIT SHORT ▲ | close={1} SMA={2} | above by {3}%',
+                            bar_index, math.round(close, 2), math.round(sma, 2),
+                            math.round((close - sma) / sma * 100, 2))
+        else
+            if i_debug
+                log.info('[{0}] HOLD LONG | close={1} SMA={2} | above by {3}%',
+                         bar_index, math.round(close, 2), math.round(sma, 2),
+                         math.round((close - sma) / sma * 100, 2))
+    else
+        if strategy.position_size > 0
+            strategy.close('Long', comment='▼ SMA CROSS')
+            label.new(bar_index, high,
+                      '▼ CLOSE\n' + str.tostring(math.round(sma, 2)),
+                      color=col_short, textcolor=color.white,
+                      style=label.style_label_down, size=size.small)
+            if i_debug
+                log.warning('[{0}] EXIT LONG ▼ | close={1} SMA={2} | below by {3}%',
+                            bar_index, math.round(close, 2), math.round(sma, 2),
+                            math.round((sma - close) / sma * 100, 2))
+        else if strategy.position_size < 0
+            if i_debug
+                log.info('[{0}] HOLD SHORT | close={1} SMA={2} | below by {3}%',
+                         bar_index, math.round(close, 2), math.round(sma, 2),
+                         math.round((sma - close) / sma * 100, 2))
+        else
+            if i_debug
+                log.info('[{0}] CASH — close={1} below SMA={2} | below by {3}% | waiting',
+                         bar_index, math.round(close, 2), math.round(sma, 2),
+                         math.round((sma - close) / sma * 100, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SHORT SIDE — below SMA → short (flip of Faber cash leg; WTI prod is shorts-only)
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and month_changed and in_session
+    if not above_sma and i_trade_short
+        if strategy.position_size >= 0
+            strategy.close('Long', comment='▲ SMA CROSS')
+            strategy.entry('Short', strategy.short, comment='▼ TREND SHORT')
+            label.new(bar_index, high,
+                      '▼ SHORT\n' + str.tostring(math.round(sma, 2)),
+                      color=col_short, textcolor=color.white,
+                      style=label.style_label_down, size=size.small)
+            if i_debug
+                log.warning('[{0}] ENTRY SHORT ▼ | close={1} SMA={2} | below by {3}%',
+                            bar_index, math.round(close, 2), math.round(sma, 2),
+                            math.round((sma - close) / sma * 100, 2))
+        else
+            if i_debug
+                log.info('[{0}] HOLD SHORT | close={1} SMA={2} | below by {3}%',
+                         bar_index, math.round(close, 2), math.round(sma, 2),
+                         math.round((sma - close) / sma * 100, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log when position closes (for debugging)
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

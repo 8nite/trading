@@ -1,0 +1,20 @@
+# Pilot compose — used instead of upstream docker-compose.yml:
+#   docker-compose -f docker-compose.pilot.yml up -d
+# Differences from upstream: localhost-only binds (LAN-safe), frontend on 3900
+# (host 3000 is taken), and a PINNED image built from this patched source tree
+# (2026-09-04: MIROFISH_SEED/MIROFISH_CONCURRENCY in the reddit runner,
+# 3–6 active-agent hard clamp, ZEP_API_URL opt-in). No file mounts needed —
+# verify with: docker exec mirofish sha256sum /app/backend/scripts/run_reddit_simulation.py
+version: "3.8"
+services:
+  mirofish:
+    image: mirofish-fm-shadow:20260904-r1
+    container_name: mirofish
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:3900:3000"
+      - "127.0.0.1:5001:5001"
+    restart: unless-stopped
+    volumes:
+      - ./backend/uploads:/app/backend/uploads

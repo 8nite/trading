@@ -1,0 +1,170 @@
+[
+  {
+    "_id": {
+      "$oid": "6aac9d3e5a0fde3d70a13540"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='129891090149408'>",
+    "signal_id": "",
+    "decision": "HEDGE_COVER",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "buy",
+    "order_type": "market",
+    "shares": 10,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='129891108269008'>",
+    "createdAt": {
+      "$date": "2026-09-18T02:09:02.370Z"
+    },
+    "cancel_reason": "bad_broker_id_format",
+    "updatedAt": {
+      "$date": "2026-09-18T17:01:13.154Z"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "6aac9d415a0fde3d70a13541"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='129891107496848'>",
+    "signal_id": "",
+    "decision": "HEDGE_SHORT",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "sell",
+    "order_type": "market",
+    "shares": 31,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='129891089712240'>",
+    "createdAt": {
+      "$date": "2026-09-18T02:09:05.417Z"
+    },
+    "cancel_reason": "bad_broker_id_format",
+    "updatedAt": {
+      "$date": "2026-09-18T17:01:13.154Z"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "6aa34d484e963de0d4b16e8f"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='133466524080832'>",
+    "signal_id": "",
+    "decision": "HEDGE_COVER",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "buy",
+    "order_type": "market",
+    "shares": 10,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='133466516899504'>",
+    "createdAt": {
+      "$date": "2026-09-11T00:37:28.068Z"
+    },
+    "cancel_reason": "mock_artifact_never_submitted_no_qty_no_ids",
+    "updatedAt": {
+      "$date": "2026-09-15T19:45:50.181Z"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "6aa34d484e963de0d4b16e90"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='133466524088320'>",
+    "signal_id": "",
+    "decision": "HEDGE_SHORT",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "sell",
+    "order_type": "market",
+    "shares": 31,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='133466534359984'>",
+    "createdAt": {
+      "$date": "2026-09-11T00:37:28.245Z"
+    },
+    "cancel_reason": "mock_artifact_never_submitted_no_qty_no_ids",
+    "updatedAt": {
+      "$date": "2026-09-15T19:45:50.181Z"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "6aac9dbfb06be33f9d9258a7"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='140283548782128'>",
+    "signal_id": "",
+    "decision": "HEDGE_SHORT",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "sell",
+    "order_type": "market",
+    "shares": 31,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='140283548785968'>",
+    "createdAt": {
+      "$date": "2026-09-18T02:11:11.775Z"
+    },
+    "cancel_reason": "bad_broker_id_format",
+    "updatedAt": {
+      "$date": "2026-09-18T17:01:13.154Z"
+    }
+  },
+  {
+    "_id": {
+      "$oid": "6aac9db5b06be33f9d9258a6"
+    },
+    "ticker": "SPY",
+    "run_id": "hedge",
+    "alpacaOrderId": "<MagicMock name='mock.submit_order().id' id='140283548881488'>",
+    "signal_id": "",
+    "decision": "HEDGE_COVER",
+    "final_score": null,
+    "sleeve": "hedge",
+    "side": "buy",
+    "order_type": "market",
+    "shares": 10,
+    "entry_price": null,
+    "stop_price": null,
+    "target_price": null,
+    "sizing": null,
+    "status": "cancelled",
+    "alpaca_status": "<MagicMock name='mock.submit_order().status' id='140283522469376'>",
+    "createdAt": {
+      "$date": "2026-09-18T02:11:01.661Z"
+    },
+    "cancel_reason": "bad_broker_id_format",
+    "updatedAt": {
+      "$date": "2026-09-18T17:01:13.154Z"
+    }
+  }
+]

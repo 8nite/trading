@@ -1,0 +1,208 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: algotrade
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: signal-api-secret
+  namespace: algotrade
+type: Opaque
+data:
+  PUBLISHER_API_KEY: UkVQTEFDRV9NRQ==
+  CONSUMER_API_KEY: UkVQTEFDRV9NRQ==
+  ADMIN_API_KEY: UkVQTEFDRV9NRQ==
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: signal-api-data
+  namespace: algotrade
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: signal-api
+  namespace: algotrade
+  labels:
+    app: signal-api
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: signal-api
+  template:
+    metadata:
+      labels:
+        app: signal-api
+    spec:
+      containers:
+        - name: signal-api
+          image: registry.nexvision.cc/8nite/signal-api:mt4-stale-skipped-20261124-v2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SERVER_ADDR
+              value: ":8080"
+            - name: DATA_FILE
+              value: "/data/signals.jsonl"
+            - name: STRATEGY_DIR
+              value: "/strategy"
+            - name: DEFAULT_SIGNAL_TTL
+              value: "5m"
+            - name: MAX_SIGNAL_AGE
+              value: "24h"
+            - name: MAX_HISTORY_LIMIT
+              value: "100"
+            - name: INSTRUMENTS
+              value: "XAUUSD,BTCUSD,USDINDEX,WTI,SPX500"
+            - name: COLLECTOR_INSTRUMENTS
+              value: "XAUUSD,BTCUSD,USDINDEX,WTI,SPX500,EURUSD,USDJPY,GBPUSD"
+            - name: EA_LOTS
+              value: "0.07"
+            - name: STRATEGY_ID
+              value: "sr-breakout-v1"
+            # Risk gate (architecture B1). Enabled live 2026-08-21 —
+            # deny-only (7 checks / 9 codes), CLOSE exempt. Set "false" +
+            # `kubectl apply -f k8s/deployment.yaml` to disable.
+            - name: RISK_GATE_ENABLED
+              value: "true"
+            # Codified 2026-10-28 (was applied ad-hoc; equals the compiled
+            # default — documents live reality, no behavior change).
+            - name: RISK_MAX_POSITIONS_PER_SYMBOL
+              value: "1"
+            # Quarantine lane (2026-10-27): losing-pattern flow tagged for
+            # the EA's quarantine magic instead of blocked. Format
+            # SYM:DIR,... — empty disables (zero behavior change).
+            - name: QUARANTINE_LANES
+              value: "XAUUSD:LONG,BTCUSD:LONG"
+            # Per-symbol sizing & loss cooldown (SPX500 2026-10-28 + WTI 2026-11-14):
+            # halve WTI/SPX500 risk budget (0.5x) and cap designed risk at $40;
+            # block same-direction re-entry after a stopped trade (2h SPX500, 3h WTI).
+            - name: EA_SYMBOL_RISK_MULT
+              value: "SPX500:0.5,WTI:0.5"
+            - name: EA_SYMBOL_RISK_CAP_USD
+              value: "SPX500:40,WTI:40"
+            - name: EA_LOSS_COOLDOWN
+              value: "SPX500:2h,WTI:3h"
+            # TradingState override file on the PVC — hot-reloadable (no
+            # restart needed). Write ACTIVE/REDUCING/HALTED to flip state.
+            - name: TRADING_STATE_FILE
+              value: "/data/trading-state.txt"
+            - name: PUBLISHER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: signal-api-secret
+                  key: PUBLISHER_API_KEY
+            - name: CONSUMER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: signal-api-secret
+                  key: CONSUMER_API_KEY
+            - name: ADMIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: signal-api-secret
+                  key: ADMIN_API_KEY
+          volumeMounts:
+            - name: signal-api-data
+              mountPath: /data
+            - name: signal-api-strategy
+              mountPath: /strategy
+              readOnly: true
+          resources:
+            requests:
+              cpu: "1m"
+              memory: "64Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+      volumes:
+        - name: signal-api-data
+          persistentVolumeClaim:
+            claimName: signal-api-data
+        - name: signal-api-strategy
+          configMap:
+            name: signal-api-strategy
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: signal-api
+  namespace: algotrade
+spec:
+  type: ClusterIP
+  selector:
+    app: signal-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: signal-api-cert
+  namespace: algotrade
+spec:
+  secretName: signal-api-tls
+  dnsNames:
+    - signal-api.nexvision.cc
+  issuerRef:
+    name: letsencrypt-production
+    kind: ClusterIssuer
+
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: signal-api
+  namespace: algotrade
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - signal-api.nexvision.cc
+      secretName: signal-api-tls
+  rules:
+    - host: signal-api.nexvision.cc
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: signal-api
+                port:
+                  number: 80

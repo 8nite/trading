@@ -1,0 +1,10 @@
+{
+  "agents": {
+    "Buffett": {"vote": "HOLD", "confidence": 0.65, "reasoning": "Strong consignment-sales moat with high switching costs offset by ERP implementation risks and $170M product-line discontinuation charges; insufficient valuation data (PE=N/A) prevents intrinsic value assessment in stagflation."},
+    "Graham": {"vote": "SELL", "confidence": 0.70, "reasoning": "No PE, book value, or profitability data available to establish margin of safety; $170M restructuring charges and stagflation regime further undermine any defensive thesis for an unquantifiable position."},
+    "Bridgewater": {"vote": "HOLD", "confidence": 0.60, "reasoning": "Stagflation regime (score -0.30) with 4.3% CPI is a headwind for equities, but healthcare offers some defensiveness and strategy drawdown at 0% allows patience; flat yield curve offers no clear cyclical signal."},
+    "Citadel": {"vote": "HOLD", "confidence": 0.75, "reasoning": "All technical indicators are N/A with zero technical signal component and a ranging regime; no entry timing basis exists without RSI, EMA, or MACD data, and the April earnings catalyst has already passed."},
+    "Renaissance": {"vote": "HOLD", "confidence": 0.65, "reasoning": "Signal score of 0.43 is well below actionable threshold with zero technical and fundamental contribution; no matching factor research papers and no news flow provide additional statistical confirmation for this ranging Healthcare name."}
+  },
+  "overall_risk_flags": ["Signal score 0.43/1.0 is weak", "All technical and fundamental indicators are N/A", "Stagflation macro regime (score -0.30)", "ERP implementation and $170M product-line discontinuation operational risks", "No valuation framework applicable (PE/PEG/Beta all N/A)"]
+}

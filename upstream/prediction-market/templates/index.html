@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Polymarket Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📈 Polymarket Dashboard</h1>
+            <div id="status-badge" class="status-badge">Loading...</div>
+        </div>
+
+        <div id="status-panel" class="status-panel"></div>
+
+        <div class="tabs">
+            <button class="tab-btn active" onclick="switchTab('markets')">Markets</button>
+            <button class="tab-btn" onclick="switchTab('predictions')">🤖 AI Predictions</button>
+        </div>
+
+        <!-- Markets Tab -->
+        <div id="tab-markets" class="tab-content">
+            <div class="section-header">
+                <h2>Active Markets</h2>
+                <span id="markets-count" class="badge"></span>
+            </div>
+            <table id="markets-table">
+                <thead>
+                    <tr>
+                        <th data-sort="question">Question ▾</th>
+                        <th data-sort="prediction">Prediction ▾</th>
+                        <th data-sort="outcomes">Outcomes ▾</th>
+                        <th data-sort="liquidity">Liquidity ▾</th>
+                        <th data-sort="end_date">End Date ▾</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td colspan="6" class="loading">Loading markets...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Predictions Tab -->
+        <div id="tab-predictions" class="tab-content" style="display:none">
+            <div class="section-header">
+                <h2>AI Predictions</h2>
+                <span class="subtitle">DeepSeek V4 Pro · 3-agent debate (Bull vs Bear → Judge)</span>
+            </div>
+            <table id="predictions-table">
+                <thead>
+                    <tr>
+                        <th data-sort="question">Question ▾</th>
+                        <th data-sort="recommended_side">Side ▾</th>
+                        <th data-sort="probability_yes">AI YES% ▾</th>
+                        <th data-sort="market_price_yes">Market YES% ▾</th>
+                        <th data-sort="edge">Edge ▾</th>
+                        <th data-sort="confidence">Confidence ▾</th>
+                        <th data-sort="signal">Signal ▾</th>
+                        <th data-sort="end_date">End Date ▾</th>
+                        <th data-sort="predicted_at">Predicted ▾</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td colspan="9" class="loading">Loading predictions...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

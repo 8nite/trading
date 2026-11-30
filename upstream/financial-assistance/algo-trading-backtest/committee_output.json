@@ -1,0 +1,39 @@
+{
+  "agents": {
+    "Buffett": {
+      "vote": "HOLD",
+      "confidence": 0.55,
+      "reasoning": "Agentforce AI platform creates genuine moat with high switching costs per SEC filings, but 9 insider sales with zero purchases signals management lacks conviction at current price, and missing PE prevents intrinsic value assessment."
+    },
+    "Graham": {
+      "vote": "SELL",
+      "confidence": 0.72,
+      "reasoning": "PE, book value, and profitability metrics are all unavailable — with no margin of safety calculable and no fundamental anchor, the stock fails every Graham-style defensive screen regardless of narrative moat."
+    },
+    "Bridgewater": {
+      "vote": "SELL",
+      "confidence": 0.68,
+      "reasoning": "Stagflation regime (score -0.30) with 4.3% CPI and flat yield curve is historically hostile to technology growth stocks; adding tech beta when the macro environment favors commodities and real assets is misaligned with the cycle."
+    },
+    "Citadel": {
+      "vote": "HOLD",
+      "confidence": 0.62,
+      "reasoning": "All technical indicators (RSI, EMAs, MACD) are missing making entry timing impossible to assess, earnings in 54 days raises binary event risk, and cross-asset risk is neutral offering no tailwind — wait for a confirmed setup."
+    },
+    "Renaissance": {
+      "vote": "SELL",
+      "confidence": 0.74,
+      "reasoning": "Signal score of 0.37 with both technical and fundamental sub-scores at 0.00 indicates no statistical edge; absence of matching factor research in recent arXiv papers and zero strategy Sharpe further point to a high false-positive probability."
+    }
+  },
+  "overall_risk_flags": [
+    "stagflation_macro_regime",
+    "insider_selling_9S_net_neg_895k",
+    "all_technical_indicators_missing",
+    "all_fundamental_ratios_missing_PE_Beta_PEG",
+    "weak_signal_score_0.37",
+    "earnings_binary_event_in_54_days",
+    "no_factor_research_support",
+    "flat_strategy_sharpe_0.00"
+  ]
+}

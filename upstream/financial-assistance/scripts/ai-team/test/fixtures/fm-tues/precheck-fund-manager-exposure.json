@@ -1,0 +1,1 @@
+{"generatedAt":"2026-08-05T13:15:00Z","systems":[{"system":"fund-manager","label":"Fund Manager","legs":[{"symbol":"AAPL","direction":"long","qty":120,"asset_class":"equity","notional_usd":26760},{"symbol":"MSFT","direction":"long","qty":80,"asset_class":"equity","notional_usd":33440},{"symbol":"TSLA","direction":"long","qty":30,"asset_class":"equity","notional_usd":6744}]}]}

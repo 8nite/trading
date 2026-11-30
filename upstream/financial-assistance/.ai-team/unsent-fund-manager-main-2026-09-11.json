@@ -1,0 +1,34 @@
+{
+  "system": "fund-manager",
+  "phase": "main",
+  "date": "2026-09-11",
+  "generated_at": "2026-09-11T17:05:03Z",
+  "status": "error",
+  "behavior_status": "degraded",
+  "headline": "fund-manager: brief generation failed \u2014 stale file (date 2026-09-10, today is 2026-09-11)",
+  "summary": [
+    "AI brief agent could not produce a valid brief (stale file (date 2026-09-10, today is 2026-09-11)).",
+    "Data sources were still checked; see errors."
+  ],
+  "metrics": {},
+  "decisions": [],
+  "memory_path": "",
+  "errors": [
+    "brief-agent failed: stale file (date 2026-09-10, today is 2026-09-11)",
+    "manual check of system logs advised"
+  ],
+  "health_checks": [
+    {
+      "id": "fund-manager.brief-agent",
+      "name": "Brief agent produced valid output",
+      "expected": "valid brief JSON emitted",
+      "actual": "failed: stale file (date 2026-09-10, today is 2026-09-11)",
+      "status": "fail",
+      "severity": "warning",
+      "source": "mechanical"
+    }
+  ],
+  "anomalies": [],
+  "fix_attempts": [],
+  "pending_approvals": []
+}

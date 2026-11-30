@@ -1,0 +1,59 @@
+# Nightly Gate-2 shadow reconciliation (read-only).
+# Runs scripts/shadow_recon.py against the SHARED PVC file the api
+# Deployment writes: SHADOW tape rows (intended-live intents) joined to
+# engine_orders/engine_fills (paper outcomes) over the trailing 24h.
+# Evidence lives in the job logs (kubectl logs -n trading job/<name>).
+# Read-only in every sense: sqlite opened mode=ro, PVC mounted readOnly,
+# no network, no keys, no trading capability by construction.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: polymarket-shadow-recon
+  namespace: trading
+spec:
+  schedule: "0 5 * * *"
+  concurrencyPolicy: Forbid
+  # Keep a week of green/red evidence visible via job logs.
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          # Same uid as the api Deployment (appuser in the image): the
+          # shared sqlite file must stay readable.
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+          containers:
+            - name: recon
+              image: registry.nexvision.cc/8nite/prediction-market:v4.57-twap-parity
+              imagePullPolicy: IfNotPresent
+              command: ["python", "scripts/shadow_recon.py",
+                        "--db", "/app/data/polymarket.db",
+                        "--days", "1",
+                        "--pilot-size", "5"]
+              env:
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+              volumeMounts:
+                - name: engine-data
+                  mountPath: /app/data
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  # 512Mi headroom (was 256Mi): the 2026-10-22/23 OOM deaths
+                  # were unbounded full-table loads of engine_orders/fills
+                  # (212k/208k rows) in a 256Mi container; the queries are
+                  # now time-bounded too, so this is belt-and-braces.
+                  cpu: "200m"
+                  memory: "512Mi"
+          volumes:
+            - name: engine-data
+              persistentVolumeClaim:
+                claimName: polymarket-data

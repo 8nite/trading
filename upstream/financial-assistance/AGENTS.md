@@ -1,0 +1,1 @@
+/home/herbert/financial-assistance/CLAUDE.md

@@ -1,0 +1,23 @@
+{
+  "system": "hsi",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T16:59:07Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/financial-assistance/.ai-team-test/hsi-conviction-thu/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "HSI 17980.2, +1.8% (precheck-hsi-market.json, 2026-08-06T09:00:00Z), 19.8 pts below the 18000 CALL strike; IV 21.0 (constructive), news +0.40 bullish (state-summary.txt).",
+  "rules_checked": [
+    {"rule": "hsi.model-only", "status": "pass", "detail": "final_prob 0.581 > upper band 0.53 → model says CALL; LLM does not override, position already taken"},
+    {"rule": "hsi.band", "status": "pass", "detail": "v07u band [0.47, 0.53]; final_prob 0.581, spread 0.48 quoted"},
+    {"rule": "hsi.conviction", "status": "pass", "detail": "|0.581 - 0.53| = 0.051 >= 0.03 gate; spread 0.48 <= 0.60 gate; model confidence 0.82 >= 0.70 floor"},
+    {"rule": "hsi.fired-unfilled", "status": "pass", "detail": "CALL fired with trade_blocked=false was filled: 2 lots @ premium 45.2 (kind=trade row); nothing unresolved"},
+    {"rule": "hsi.sizing", "status": "pass", "detail": "position 2 lots equals model's own lots output (2); no fresh size beyond model output"},
+    {"rule": "hsi.no-edge-ok", "status": "pass", "detail": "27 prior NO_EDGE HOLDs (final_prob 0.510-0.518, inside band) are expected/healthy; no invented trade"},
+    {"rule": "hsi.iv-sentiment", "status": "pass", "detail": "IV 21.0, news +0.40 tilt only within formula; cannot flip HOLD into CALL/PUT"}
+  ],
+  "decisions": [
+    {"symbol": "HSI", "action": "HOLD", "confidence": 0.70, "size_hint": null, "rationale": "Model's CALL (final_prob 0.581, dist 0.051 >= 0.03, spread 0.48 <= 0.60) is already filled: book holds exactly the model's 2x CALL 18000 @ premium 45.2 (exposure.json, trades jsonl). No new model signal since fill, so no add (hsi.sizing) and no close (no PUT read); hold position, direction CALL-consistent.", "risk_flags": ["HSI 19.8 pts below 18000 strike", "no new model signal since fill", "pnl unknown (null)"]}
+  ],
+  "overall": "HOLD",
+  "summary": "Model fired a conviction-valid CALL (0.581, dist 0.051) that is already filled at 2 lots; rules permit neither add (sizing) nor close (no PUT read). Hold the open HSI CALL.",
+  "errors": ["precheck fixture timestamps are 2026-08-06 (generatedAt 2026-08-06T09:00:00Z) while decision date is 2026-08-08; treated as the system's latest run per test setup"]
+}

@@ -1,0 +1,1 @@
+{"sources":{"mt4":{"level":"degraded","reason":"schema check failures","checks":[{"id":"mt4.win-rate","status":"fail"}]}}}

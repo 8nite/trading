@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+node_modules/
+.vscode/
+.idea/
+*.log
+.DS_Store
+.cron_locks/
+logs/
+output.json
+stockAnalyst/
+
+algo-trading/.venv/
+**/.venv/

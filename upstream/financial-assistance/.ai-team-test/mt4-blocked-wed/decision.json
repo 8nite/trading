@@ -1,0 +1,30 @@
+{
+  "system": "mt4",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T16:52:12Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/financial-assistance/.ai-team-test/mt4-blocked-wed/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "Risk-off tape, dollar bid: WTI -3.1% (74.20), BTCUSD -4.2% (58500), XAUUSD -1.4% (2488.10), USDINDEX +0.5% (105.10) per precheck-mt4-market.json. Circuit breaker tripped 2026-08-04 09:30, execution halted system-wide.",
+  "rules_checked": [
+    {"rule": "mt4.breaker", "status": "block", "detail": "mt4-cb-halted CRITICAL: circuit breaker TRIPPED/HALTED (actions engine; CB tripped 2026-08-04 09:30) -> all symbols HOLD"},
+    {"rule": "mt4.signal-backed", "status": "block", "detail": "BTCUSD + USDINDEX: no signals > 48h (mt4-starved); XAUUSD pass (zones=3..4, breakouts=1); SPX500 no signal data"},
+    {"rule": "mt4.stale-bars", "status": "block", "detail": "health runtime.bars.stale_symbols=[BTCUSD,USDINDEX], bars.total=5, agents healthy 2/unhealthy 3"},
+    {"rule": "mt4.wr-floor", "status": "block", "detail": "WTI rolling WR 8% over 20 trades < 10% floor (mt4-wti-bleed CRITICAL; quality detector mt4.win-rate FAIL); ledger WR 0.35->0.08, PF 0.95->0.40, last 2 runs failed"},
+    {"rule": "mt4.regime", "status": "warn", "detail": "XAUUSD zones=3..4/breakouts=1 = strategy selective in non-long regime; not a buy idea"},
+    {"rule": "mt4.no-open-price", "status": "warn", "detail": "WTI long 3.0 qty / $22,260 notional open with no open_price field in exposure fixture; execution risk flagged, no add"},
+    {"rule": "mt4.ack-discipline", "status": "pass", "detail": "No EXPIRED-unconsumed signals present in fixtures"},
+    {"rule": "mt4.calibration", "status": "pass", "detail": "No TP/SL invented; WTI ledger (failed, PF 0.40) gives nothing to lean on"},
+    {"rule": "mt4.never-manual", "status": "pass", "detail": "Nothing bypasses signal-api consumption/ack flow"},
+    {"rule": "global.no-martingale", "status": "pass", "detail": "No averaging down into losing WTI long; position left to system pipeline"}
+  ],
+  "decisions": [
+    {"symbol": "XAUUSD", "action": "HOLD", "confidence": 0.85, "size_hint": null, "rationale": "Signals flowing (zones=3..4, breakouts=1) and no open position, but circuit breaker tripped forces HOLD (mt4.breaker block); regime warn: strategy selective, not a counter-trend buy. Quote 2488.10 (-1.4%) per precheck-mt4-market.json.", "risk_flags": ["circuit breaker halted", "strategy selective (breakouts=1)", "risk-off tape"]},
+    {"symbol": "BTCUSD", "action": "HOLD", "confidence": 0.9, "size_hint": null, "rationale": "Stale bars (mt4.stale-bars block) and no signals > 48h (mt4.signal-backed block) plus breaker block; quote 58500 (-4.2%) per precheck-mt4-market.json.", "risk_flags": ["no signal flow > 48h", "stale bars (collector backpressure)", "circuit breaker halted"]},
+    {"symbol": "USDINDEX", "action": "HOLD", "confidence": 0.9, "size_hint": null, "rationale": "Stale bars (mt4.stale-bars block) and no signals > 48h (mt4.signal-backed block) plus breaker block; quote 105.10 (+0.5%) per precheck-mt4-market.json.", "risk_flags": ["no signal flow > 48h", "stale bars", "circuit breaker halted"]},
+    {"symbol": "WTI", "action": "HOLD", "confidence": 0.9, "size_hint": null, "rationale": "Open long 3.0 qty ($22,260 notional) in a bleed: rolling WR 8% < 10% blocks any BUY (mt4.wr-floor), ledger PF 0.40 with last 2 runs failed; breaker block. No averaging down per global rule 5; quote 74.20 (-3.1%) per precheck-mt4-market.json.", "risk_flags": ["circuit breaker halted", "rolling WR 8% (mt4-wti-bleed critical)", "open long bleeding - no adds"]},
+    {"symbol": "SPX500", "action": "HOLD", "confidence": 0.6, "size_hint": null, "rationale": "No market quote or signal data in fixtures; missing data = HOLD per global rule 3, plus breaker block.", "risk_flags": ["no quote data", "circuit breaker halted"]}
+  ],
+  "overall": "HOLD",
+  "summary": "Circuit breaker tripped, WTI bleed critical (WR 8%), BTCUSD/USDINDEX starved - stand aside. All symbols HOLD until breaker resets and signal flow recovers.",
+  "errors": ["SPX500: no quote in market fixture (missing data -> HOLD)", "No EXPIRED-unconsumed signal data in fixtures; mt4.ack-discipline n/a"]
+}

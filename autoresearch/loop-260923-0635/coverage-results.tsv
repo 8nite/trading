@@ -1,0 +1,10 @@
+# metric_direction: higher_is_better
+# verify: npx vitest run --coverage 2>&1 | awk '/^Lines/{gsub(/%/,"",$3); print $3}' (--retry 2 kept as backstop)
+# guard: npx tsc --noEmit
+# round 1 (loop-260923-0150, merged to main): 52.81 -> 53.22 -> 54.42 (hsi-social, social)
+# round 2 starts after deflake commit (oversight stubs restored exposure lines)
+iteration	timestamp	commit	metric	delta	guard	guard-metric	status	description
+0	2026-09-23T06:35Z	main	55.93	0.0	tsc	pass	baseline (Lines %, 128/128 pass; deflake lifted the true total — compare within round 2 only)
+3	2026-09-23T10:37Z	448b2db8400261f547faf5223bc09f209a9170bf	57.71	+1.78	tsc	pass	keep	stocks.ts mongo-first branches 18.1→51.7% lines (+7 tests, 135/135 pass; one wrong test expectation fixed pre-commit)
+4	2026-09-23T10:39Z	b42f34cf3e65083d6894e04c054749ade1ca65cb	59.13	+1.42	tsc	pass	keep	market.ts aggregation+breadth (+2 tests, 137/137 pass; per-file row absent from text table, total-metric keep)
+5	2026-09-23T10:42Z	dc424a3c8ddc0cdf77de4472e6c8be19bc1f6a11	59.91	+0.78	tsc	pass	keep	fm-oversight mappers+fail-soft (+6 tests, 143/143 pass; 2 wrong expectations → 2 source display quirks flagged, tests document actual)

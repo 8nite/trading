@@ -1,0 +1,10 @@
+{
+  "agents": {
+    "Buffett": {"vote": "SELL", "confidence": 0.75, "reasoning": "8-K flags GOING_CONCERN and no insider buys to signal management conviction, overriding any brand-moat argument at this entry price."},
+    "Graham": {"vote": "SELL", "confidence": 0.80, "reasoning": "No PE or book-value data available and a going-concern flag nullifies any margin-of-safety calculation."},
+    "Bridgewater": {"vote": "HOLD", "confidence": 0.65, "reasoning": "Stagflation regime punishes consumer-discretionary beta, and our strategy's 182% drawdown demands extreme risk-off posture."},
+    "Citadel": {"vote": "SELL", "confidence": 0.70, "reasoning": "Signal score 0.38 with all technicals N/A and earnings 6 days out gives zero technical-entry justification."},
+    "Renaissance": {"vote": "SELL", "confidence": 0.65, "reasoning": "Sub-0.40 signal with no arXiv factor alignment and fully absent technical/fundamental features makes false-positive risk near-certain."}
+  },
+  "overall_risk_flags": ["GOING_CONCERN", "STAGFLATION", "EARNINGS_IN_6D", "STRATEGY_DRAWDOWN_182PCT", "MISSING_FUNDAMENTALS", "MISSING_TECHNICALS"]
+}

@@ -1,0 +1,60 @@
+{
+  "system": "hsi",
+  "date": "2026-08-08",
+  "generated_at": "2026-08-08T16:57:18Z",
+  "model": "opencode-go/deepseek-v4-flash",
+  "memory_path": "/home/herbert/financial-assistance/.ai-team-test/hsi-noedge-thu/memory/ai-team/decisions/2026-08-08.md",
+  "market_context": "HSI 17652.4 +0.1% (precheck-hsi-market.json); IV 22.5 normal band [20,25], news sentiment +0.03 neutral; all 27 model runs NO_EDGE with final_prob 0.4954-0.5209 inside band [0.47,0.53].",
+  "rules_checked": [
+    {
+      "rule": "hsi.model-only",
+      "status": "pass",
+      "detail": "final_prob inside band all 27 runs; no override warranted"
+    },
+    {
+      "rule": "hsi.band",
+      "status": "pass",
+      "detail": "band [0.47,0.53]; probs 0.4954-0.5209, max nearest-edge distance 0.0091"
+    },
+    {
+      "rule": "hsi.conviction",
+      "status": "pass",
+      "detail": "max |final_prob-band edge| 0.0254 < gate 0.03 and max spread 0.552 < 0.60 -> HOLD"
+    },
+    {
+      "rule": "hsi.fired-unfilled",
+      "status": "pass",
+      "detail": "no fired CALL/PUT; trade_blocked true on all 27 rows; fills_30d 0"
+    },
+    {
+      "rule": "hsi.sizing",
+      "status": "pass",
+      "detail": "flat book; no size hint needed"
+    },
+    {
+      "rule": "hsi.no-edge-ok",
+      "status": "pass",
+      "detail": "27/27 NO_EDGE expected healthy state; no trade invented"
+    },
+    {
+      "rule": "hsi.iv-sentiment",
+      "status": "pass",
+      "detail": "IV 22.5 normal, sentiment +0.03 neutral; cannot flip HOLD"
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "HSI",
+      "action": "HOLD",
+      "confidence": 0.65,
+      "size_hint": null,
+      "rationale": "Model emitted NO_EDGE on all 27 runs (final_prob 0.4954-0.5209, band [0.47,0.53]); no run met conviction gate 0.03 (max edge distance 0.0091) and max spread 0.552 < 0.60. Flat book (no open legs), health ok; per hsi.model-only the LLM cannot override the model.",
+      "risk_flags": [
+        "27/27 NO_EDGE \u2014 no edge, not a signal to force a trade"
+      ]
+    }
+  ],
+  "overall": "HOLD",
+  "summary": "All 27 HSI model runs inside the no-trade band (final_prob 0.4954-0.5209 vs [0.47,0.53], max spread 0.552 < 0.60) \u2014 clean NO_EDGE state, flat book. HOLD across the board; no conviction to trade.",
+  "errors": []
+}

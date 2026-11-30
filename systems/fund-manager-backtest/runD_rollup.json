@@ -1,0 +1,10 @@
+{
+  "config": "D",
+  "return_pct": 32.26,
+  "spy": 26.42,
+  "sharpe": 2.57,
+  "max_dd_pct": 4.74,
+  "avg_deploy_pct": 70.0,
+  "orders": 26,
+  "final_equity": 132255.56
+}

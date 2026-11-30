@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body {
+  background: #0b0e14;
+  color: #e5e9f0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+
+table.tight { border-collapse: collapse; width: 100%; }
+table.tight th, table.tight td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid #1f2734;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+table.tight th {
+  color: #6b7385;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 10px;
+  background: #11151c;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+table.tight tr:hover td { background: #11151c; }
+table.tight td.num { text-align: right; font-family: ui-monospace, monospace; }
+table.tight td.up { color: #26a69a; }
+table.tight td.down { color: #ef5350; }
+table.tight td.muted { color: #6b7385; }
+
+.card {
+  background: #11151c;
+  border: 1px solid #1f2734;
+  border-radius: 4px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.badge.up { background: rgba(38,166,154,0.15); color: #26a69a; }
+.badge.down { background: rgba(239,83,80,0.15); color: #ef5350; }
+.badge.warn { background: rgba(245,166,35,0.15); color: #f5a623; }
+.badge.muted { background: #1d2330; color: #a8b0bd; }
+
+/* Bare text-tone classes used across pages (valueClass, muted notes,
+   journal ret/alpha). Tailwind only generates text-<color>; these fill the gap. */
+.muted { color: #6b7385; }
+.up { color: #26a69a; }
+.down { color: #ef5350; }

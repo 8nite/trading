@@ -1,0 +1,386 @@
+{
+  "date": "2026-11-30",
+  "decisions": [
+    {
+      "action": "HOLD",
+      "confidence": 0.5,
+      "rationale": "Engine BUY +0.6488 but debate SELL (0/2/3, conf 0.71, STRONG_DISAGREEMENT). Veto blocks BUY.",
+      "risk_flags": [
+        "unifirst merger risk",
+        "zero technical alignment",
+        "stagflation cyclicals"
+      ],
+      "rules_checked": [
+        {
+          "detail": "SELL consensus, conf 0.71, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "CTAS"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.6423 but debate HOLD (0/4/1, conf 0.63, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "$597k insider selling",
+        "stagflation tech beta",
+        "no factor support"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.63 < 0.65, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "EXLS"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.6116 but debate HOLD (0/4/1, conf 0.62, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "single-source thin news",
+        "all technicals N/A",
+        "regulatory concentration"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.62 < 0.65, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "EZPW"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.5992 but debate HOLD (0/3/2, conf 0.67, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "145pct run valuation risk",
+        "single-source news",
+        "trade-exposed hardware"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.67, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "GRMN"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.5506 but debate HOLD (0/4/1, conf 0.64, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "cyclical semi demand",
+        "32pct run no edge",
+        "news recency bias"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.64 < 0.65, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "AMAT"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.5471 but debate HOLD (0/4/1, conf 0.62, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "untradeable entry timing",
+        "no valuation data",
+        "stagflation defense"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.62 < 0.65, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "ADUS"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Engine BUY +0.4787 on news 0.000 but debate HOLD (0/4/1, conf 0.67, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "news near-zero no catalyst",
+        "37pct run no moat",
+        "tariff exposure"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.67, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "BCPC"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Marginal engine BUY +0.3524 but debate HOLD (0/3/2, conf 0.65, SPLIT). Veto blocks BUY.",
+      "risk_flags": [
+        "low signal 0.35",
+        "no factor support",
+        "discretionary spend risk"
+      ],
+      "rules_checked": [
+        {
+          "detail": "HOLD consensus, conf 0.65, zero BUY votes",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "CTSH"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.5,
+      "rationale": "Engine BUY +0.4247 with signals row but no debate completed by decision time. Veto requirement unmet.",
+      "risk_flags": [
+        "debate pending",
+        "status ready executable",
+        "verify no unvetted order"
+      ],
+      "rules_checked": [
+        {
+          "detail": "no debate result, BUY consensus unevidenced",
+          "rule": "fm.debate-veto",
+          "status": "block"
+        },
+        {
+          "detail": "signals row in run 180106, in scope",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "DIOD"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.6,
+      "rationale": "Held 77sh. Stop-loss violator (-13.55%) but AUTO-EXIT skipped as thesis-intact. No SELL evidence.",
+      "risk_flags": [
+        "52pct of FM gross",
+        "-13.55pct unrealized",
+        "no adds"
+      ],
+      "rules_checked": [
+        {
+          "detail": "no thesis health <= 4, AUTO-EXIT skipped intact",
+          "rule": "fm.thesis-close",
+          "status": "pass"
+        },
+        {
+          "detail": "52pct concentration, no adds",
+          "rule": "fm.risk-cap",
+          "status": "warn"
+        },
+        {
+          "detail": "no signals row, SELL-only re-eval",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "INGR"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.55,
+      "rationale": "Held 62.18sh. Held re-eval bars fetched today. No SELL evidence.",
+      "risk_flags": [
+        "42pct of FM gross",
+        "no adds"
+      ],
+      "rules_checked": [
+        {
+          "detail": "no thesis health <= 4, stop scan clean",
+          "rule": "fm.thesis-close",
+          "status": "pass"
+        },
+        {
+          "detail": "42pct concentration, no adds",
+          "rule": "fm.risk-cap",
+          "status": "warn"
+        },
+        {
+          "detail": "no signals row, SELL-only re-eval",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "NFG"
+    },
+    {
+      "action": "HOLD",
+      "confidence": 0.6,
+      "rationale": "Held 9sh. No SELL evidence from held re-eval or AUTO-EXIT.",
+      "risk_flags": [
+        "single-name event risk"
+      ],
+      "rules_checked": [
+        {
+          "detail": "no thesis health <= 4, stop scan clean",
+          "rule": "fm.thesis-close",
+          "status": "pass"
+        },
+        {
+          "detail": "no signals row, SELL-only re-eval",
+          "rule": "fm.watchlist-only",
+          "status": "pass"
+        }
+      ],
+      "size_hint": null,
+      "symbol": "UTHR"
+    }
+  ],
+  "errors": [
+    "PIPELINE HAZARD: DIOD status=ready with no debate at decision time (run 20261130-180106, row written 13:10:38, log ends 13:10:42) \u2014 verify no unvetted DIOD order executes before its debate completes",
+    "REPORT ABSENT: lessons \u2014 memory/ai-team/decisions/lessons/ path does not exist; substance re-pulled FRESH from Mongo fm_decisions (LRCX/EXLS/URBN 11-25, TILE/CVSA 11-09)",
+    "OBSERVATION: Alpaca SIP 403s persist, bars via yfinance fallback (steady state)",
+    "OBSERVATION: social snapshot ~62h old; polymarket live-halted \u2014 dashboard-side, no FM impact",
+    "Adjudicator: uncontested (no tradable calls, all HOLD, no critic round per global rule 11)"
+  ],
+  "generated_at": "2026-11-30T18:18:57Z",
+  "market_context": "Soft tape with tech lagging: SPY 755.72 (-0.9%), QQQ 704.47 (-4.8%), SPX500 7,359.80 (+0.1%); breaker ok (dd 1.28%, VIX 22.0).",
+  "memory_path": "/home/herbert/financial-assistance/memory/ai-team/decisions/2026-11-30.md",
+  "model": "opencode-go/muse-spark-1.3-contributor",
+  "overall": "HOLD",
+  "rules_checked": [
+    {
+      "detail": "9 signals rows define scope; FSLR/GOOGL/GOOG unscored HOLD prints excluded",
+      "rule": "fm.watchlist-only",
+      "status": "pass"
+    },
+    {
+      "detail": "8/8 debates HOLD/SELL, zero BUY votes; DIOD no debate",
+      "rule": "fm.debate-veto",
+      "status": "block"
+    },
+    {
+      "detail": "manual_kill false, last_action ok, dd 1.28pct",
+      "rule": "fm.breaker",
+      "status": "pass"
+    },
+    {
+      "detail": "last filled non-hedge buy FSS 2026-08-20 (102d)",
+      "rule": "fm.cooldown30d",
+      "status": "pass"
+    },
+    {
+      "detail": "last canceled buy FSS 2026-08-18 (104d)",
+      "rule": "fm.cancel-memory",
+      "status": "pass"
+    },
+    {
+      "detail": "no thesis health <= 4; INGR skip thesis-intact",
+      "rule": "fm.thesis-close",
+      "status": "pass"
+    },
+    {
+      "detail": "INGR 52pct / NFG 42pct of FM gross, no adds",
+      "rule": "fm.risk-cap",
+      "status": "warn"
+    },
+    {
+      "detail": "0 BUYs proposed",
+      "rule": "fm.2-per-day",
+      "status": "pass"
+    },
+    {
+      "detail": "book unchanged, zero fills",
+      "rule": "fm.no-day-trade",
+      "status": "pass"
+    },
+    {
+      "detail": "fund 0.50/news 0.20/tech 0.30 used as-is",
+      "rule": "fm.weights",
+      "status": "pass"
+    },
+    {
+      "detail": "news/social/mirofish tilts within formula",
+      "rule": "fm.news-context",
+      "status": "pass"
+    },
+    {
+      "detail": "no family group over 8pct",
+      "rule": "fm.family-cap",
+      "status": "pass"
+    }
+  ],
+  "summary": "All HOLD. Eight debated tickers veto-blocked with zero BUY votes; DIOD un-debated and blocked; held names untouched. No tradable calls.",
+  "system": "fund-manager",
+  "adjudication": {
+    "verdict": "uncontested",
+    "model": "opencode-go/muse-spark-1.3-contributor",
+    "generated_at": "2026-11-30T18:19:36Z",
+    "notes": [
+      "no tradable calls \u2014 nothing to challenge"
+    ],
+    "cross_system": [],
+    "flips": []
+  }
+}

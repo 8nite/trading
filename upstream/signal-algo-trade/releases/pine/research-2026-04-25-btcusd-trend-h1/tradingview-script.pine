@@ -1,0 +1,72 @@
+//@version=6
+strategy('BTCUSD Trend Follower H1', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ── Inputs ───────────────────────────────────────────────────────────────────
+var string GRP1 = 'Trend'
+i_fast_ema = input.int(20, 'Fast EMA', minval=5, maxval=100, group=GRP1)
+i_slow_ema = input.int(50, 'Slow EMA', minval=20, maxval=200, group=GRP1)
+i_use_trend_filter = input.bool(true, 'Use Slow EMA as trend filter', group=GRP1)
+
+var string GRP2 = 'Risk Management'
+i_atr_period = input.int(14, 'ATR Period', minval=5, maxval=50, group=GRP2)
+i_sl_mult    = input.float(2.0, 'SL Multiplier (× ATR)', minval=0.5, maxval=5.0, step=0.5, group=GRP2)
+i_tp_mult    = input.float(3.0, 'TP Multiplier (× ATR)', minval=0.5, maxval=10.0, step=0.5, group=GRP2)
+i_trail_mult = input.float(0.0, 'Trailing Stop (× ATR, 0=off)', minval=0.0, maxval=5.0, step=0.5, group=GRP2)
+
+var string GRP3 = 'Direction'
+i_trade_long  = input.bool(true, 'Trade Longs', group=GRP3)
+i_trade_short = input.bool(true, 'Trade Shorts', group=GRP3)
+
+var string GRP4 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP4)
+
+// ── Indicators ───────────────────────────────────────────────────────────────
+fast_ema = ta.ema(close, i_fast_ema)
+slow_ema = ta.ema(close, i_slow_ema)
+atr_val  = ta.atr(i_atr_period)
+
+plot(fast_ema, color=color.new(color.orange, 0), title='Fast EMA')
+plot(slow_ema, color=color.new(color.blue, 0), title='Slow EMA')
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+// Crossover logic
+bull_cross = ta.crossover(close, fast_ema)
+bear_cross = ta.crossunder(close, fast_ema)
+
+// Trend filter: only trade long when price > slow_ema (uptrend)
+// Only trade short when price < slow_ema (downtrend)
+trend_bull = not i_use_trend_filter or close > slow_ema
+trend_bear = not i_use_trend_filter or close < slow_ema
+
+// ── Entry ────────────────────────────────────────────────────────────────────
+if bull_cross and trend_bull and i_trade_long
+    sl = close - (atr_val * i_sl_mult)
+    tp = close + (atr_val * i_tp_mult)
+    if i_debug
+        log.info('[{0}] LONG ENTRY | close={1} fast={2} slow={3} | SL={4} TP={5} | ATR={6}',
+                 bar_index, math.round(close, 2), math.round(fast_ema, 2), math.round(slow_ema, 2),
+                 math.round(sl, 2), math.round(tp, 2), math.round(atr_val, 2))
+    strategy.entry('Long', strategy.long)
+    strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+
+if bear_cross and trend_bear and i_trade_short
+    sl = close + (atr_val * i_sl_mult)
+    tp = close - (atr_val * i_tp_mult)
+    if i_debug
+        log.info('[{0}] SHORT ENTRY | close={1} fast={2} slow={3} | SL={4} TP={5} | ATR={6}',
+                 bar_index, math.round(close, 2), math.round(fast_ema, 2), math.round(slow_ema, 2),
+                 math.round(sl, 2), math.round(tp, 2), math.round(atr_val, 2))
+    strategy.entry('Short', strategy.short)
+    strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+
+// ── Trailing Stop (optional) ─────────────────────────────────────────────────
+if i_trail_mult > 0.0
+    trail_offset = atr_val * i_trail_mult
+    strategy.exit('Long Trail', from_entry='Long', trail_offset=trail_offset)
+    strategy.exit('Short Trail', from_entry='Short', trail_offset=trail_offset)

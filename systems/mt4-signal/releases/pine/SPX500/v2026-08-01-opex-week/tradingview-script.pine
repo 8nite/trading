@@ -1,0 +1,130 @@
+// SPX500 Option-Expiration Week Effect — Strategy (ported 2026-08-01)
+// TIMEFRAME: Daily — enters Monday of 3rd-Friday week, exits on the Friday
+// Commission: cash_per_contract, $2.05 / Slippage: 1
+// PORTED 2026-08-01 from paperswithbacktest/awesome-systematic-trading (option-expiration-week-effect.py)
+//   Reference: Social-Science Research Network #1571786
+//   Reported Sharpe 0.452, weekly. OEF (S&P 100). Monthly ~5-day hold.
+//
+// ⚠ RESEARCH — SPX500 already occupied by payday (W1.3). Copy to signal-api/strategy/
+//   to activate.
+//
+// Option-Expiration Week Effect — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: US equities drift up during the week of monthly option expiration
+// (the week containing the 3rd Friday). The effect is attributed to dealer gamma
+// repositioning, pinning, and reduced hedging pressure as options approach expiry.
+// Long-only, ~12 trades/year, ~5-day hold each.
+//
+// SIGNAL RULES
+//   Entry    = Monday of the week containing the 3rd Friday of the month
+//   Exit     = on the 3rd Friday (end of op-ex week)
+//   Hold     = 5 trading days (Monday → Friday)
+//   Filter   = US equity session
+//
+// CALENDAR: The 3rd Friday always falls between the 15th and 21st of the month.
+//   First Friday = first Fri of month (days 1–7). 3rd Friday = 1st Fri + 14.
+//   Monday = 3rd Friday − 4 (between 11th and 17th).
+//
+// Current default config (canonical, no optimization applied)
+//   Monday entry | Friday exit | Long only | US equity session
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Op-Ex Week — SPX500', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.cash_per_contract, commission_value=2.05,
+         slippage=1, calc_on_every_tick=true,
+         max_bars_back=500, max_boxes_count=0, max_labels_count=50, max_lines_count=0)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Timing'
+i_trade_long = input.bool(true, 'Trade Longs', group=GRP1)
+
+var string GRP2 = 'Session'
+i_session = input.session('0930-1600:12345', 'Trading Session (ET)', group=GRP2,
+            tooltip='US equity hours. Required — op-ex week is an equity session phenomenon.')
+
+var string GRP3 = 'Debug'
+i_debug = input.bool(false, 'Enable Debug Logs', group=GRP3)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  COLORS
+// ══════════════════════════════════════════════════════════════════════════════
+col_long  = color.new(color.lime, 0)
+col_short = color.new(color.red,  0)
+col_info  = color.new(color.yellow, 70)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  CALENDAR STATE — compute 3rd Friday for each month
+// ══════════════════════════════════════════════════════════════════════════════
+var int third_friday_day = 0       // day-of-month of the 3rd Friday
+var int last_trade_month  = 0
+
+cur_day   = dayofmonth(time)
+cur_dow   = dayofweek(time)        // 1=Sun 2=Mon … 7=Sat
+cur_month = month(time)
+cur_year  = year(time)
+in_session = not na(time(timeframe.period, i_session))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  3RD FRIDAY DETECTION — find the first Friday of the month, then +14
+// ══════════════════════════════════════════════════════════════════════════════
+// First Friday falls on days 1–7. Detect and store third_friday_day.
+if barstate.isconfirmed and cur_day >= 1 and cur_day <= 7 and cur_dow == 6
+    third_friday_day := cur_day + 14
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  ENTRY — Monday of 3rd-Friday week
+// ══════════════════════════════════════════════════════════════════════════════
+is_entry_monday = third_friday_day > 0 and cur_day == third_friday_day - 4 and cur_dow == 2
+
+if barstate.isconfirmed and is_entry_monday and in_session and i_trade_long
+    if cur_month != last_trade_month and strategy.position_size == 0
+        strategy.entry('Long', strategy.long,
+                       comment='▲ OpEx')
+        label.new(bar_index, low,
+                  '▲ OPEX\nopex=' + str.tostring(third_friday_day),
+                  color=col_long, textcolor=color.white,
+                  style=label.style_label_up, size=size.small)
+        last_trade_month := cur_month
+        if i_debug
+            log.info('[{0}] ENTRY LONG ▲ OPEX WEEK | opex={1} | close={2}',
+                     bar_index, third_friday_day, math.round(close, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT — on the 3rd Friday
+// ══════════════════════════════════════════════════════════════════════════════
+is_exit_friday = third_friday_day > 0 and cur_day == third_friday_day and cur_dow == 6
+
+if barstate.isconfirmed and is_exit_friday
+    if strategy.position_size > 0
+        strategy.close('Long', comment='▼ OpEx')
+        if i_debug
+            entry_pnl = close - strategy.position_avg_price
+            log.info('[{0}] EXIT LONG ▼ OPEX WEEK | close={1} opex={2} pnl={3}',
+                     bar_index, math.round(close, 2), third_friday_day, math.round(entry_pnl, 2))
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SAFETY — close if held past op-ex Friday (stale position)
+// ══════════════════════════════════════════════════════════════════════════════
+if barstate.isconfirmed and strategy.position_size > 0 and third_friday_day > 0
+    if cur_day > third_friday_day or cur_month != last_trade_month
+        strategy.close('Long', comment='▼ Stale')
+        if i_debug
+            log.warning('[{0}] EXIT LONG ▼ STALE OPEX | held past third_friday={1}',
+                        bar_index, third_friday_day)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXIT DETECTION — log position closes
+// ══════════════════════════════════════════════════════════════════════════════
+var int prev_position_sign = 0
+
+if barstate.isconfirmed
+    cur_sign = int(math.sign(strategy.position_size))
+    if prev_position_sign != 0 and cur_sign == 0 and i_debug
+        log.info('[{0}] POSITION CLOSED (cash)', bar_index)
+    prev_position_sign := cur_sign

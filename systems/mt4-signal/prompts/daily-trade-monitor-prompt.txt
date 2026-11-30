@@ -1,0 +1,107 @@
+You are running a daily trade monitor for the signal-algo-trade workspace. Your #1 priority is ensuring signals are generated and properly executed by the EA. Extended signal silence is dangerous — you must detect it early.
+
+## Mandatory Checks (run every one, in order)
+
+### 1. Signal generation audit (MOST IMPORTANT)
+Collect the full signal history to detect signal starvation:
+```
+ADMIN_KEY=$(kubectl get secret -n algotrade signal-api-secret -o jsonpath='{.data.ADMIN_API_KEY}' | base64 -d)
+```
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/signals/history?limit=50"
+Analyze: count total signals, count by symbol, count by status (ACTIVE/EXPIRED/ACKED/CANCELLED), timestamps of most recent signal per symbol.
+Flag: no signal in the last 5 trading days (since last Mon-Fri) → SIGNAL STARVATION — investigation needed.
+Flag: 0 total signals ever → S&R engine may not be generating at all.
+
+### 2. Signal generation on each bar ingest
+Check the bar ingest response for recent signal generation activity:
+```
+ADMIN_KEY=$(kubectl get secret -n algotrade signal-api-secret -o jsonpath='{.data.ADMIN_API_KEY}' | base64 -d)
+```
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/logs?source=SignalBarCollector&limit=5" | jq -r '.logs[]?.message' | grep -oP '"signals":\{[^}]+\}' | head -3
+Expected: signals count and details per instrument in the ingest response.
+Flag: bar ingest always returns `"signals":{}` or `"signals":null` for all symbols → S&R engine not generating signals.
+
+### 3. Strategy engine logs (why no signals?)
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/logs?source=api-strategy-engine&limit=30" | jq -r '.logs[]? | [.logged_at, .level, .message] | @tsv'
+Expected: engine reports trace_id, symbol, bars_processed, cycles, zones, breakouts, signals, published, risk_skipped, session_skipped per bar ingest cycle.
+Flag: empty output → engine may not be logging or strategy not enabled.
+Flag: zones=0 consistently → no consolidation zones detected (parameter too strict).
+Flag: breakouts > 0 but signals=0 → breakouts detected but all filtered (check risk, session, confirmation).
+Flag: session_skipped > 0 → TradingSession filter suppressing breakouts.
+
+### 4. EA execution audit (did the EA actually trade?)
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/logs?source=SignalExecutor&limit=50" | jq -r '.logs[]? | [.timestamp, .message] | @tsv'
+Expected: mix of "Poll heartbeat: no active signal" AND trade activity messages ("Placed", "ACK", "Order", "ticket", "CLOSED").
+Flag: ONLY "Poll heartbeat: no active signal" with zero trade/ack messages in the entire history → EA running but never getting signals to execute.
+Flag: no executor logs in last hour → EA may be offline.
+
+### 5. Active signal poll
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" https://signal-api.nexvision.cc/api/v1/signals/poll
+Expected: null (no active signal) or a signal object with symbol, direction, entry_price.
+If signal found: log symbol, direction, price levels, published_at.
+Flag: signal published > 30 min ago with no ack → executor didn't pick it up.
+
+### 6. Open positions vs signal match
+Run: curl -s -H "X-API-Key: $ADMIN_KEY" https://signal-api.nexvision.cc/api/v1/positions | jq '{open_count, positions: [.positions[]? | {ticket, symbol, direction, status, open_price}]}'
+Cross-reference with signal history: does the last ACTIVE/ACKED signal have a matching position?
+Flag: no matching position for an ACKED signal → position not tracked.
+Flag: position open > 24h with no close signal → possible orphaned trade.
+
+### 7. Bar ingestion freshness
+Get the live symbol list first:
+```
+curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/instruments?scope=live" | jq -r '.symbols[]?'
+```
+For each live symbol, run:
+```
+curl -s -H "X-API-Key: $ADMIN_KEY" "https://signal-api.nexvision.cc/api/v1/bars/history?symbol=<SYMBOL>&timeframe=M1&limit=1" | jq -r '.bars[0].open_time // "missing"'
+```
+Expected: during active market hours, latest `open_time` is within the last 3 minutes.
+Flag: during active market hours, bar older than 5 min -> MT4 BarCollector EA may be offline for that symbol.
+Do not flag weekend/market-closed staleness as a failure; record it as INFO unless BTCUSD is expected to trade 24/7 on the broker feed.
+
+### 8. K8s pod health
+Run: kubectl get pods -n algotrade
+Run: kubectl logs -n algotrade -l app=signal-api --tail=20 2>/dev/null
+Expected: 1/1 Running, 0 restarts.
+Flag: CrashLoopBackOff, OOMKilled, ImagePullBackOff, restart > 0.
+
+### 9. signals.jsonl size guard
+Run:
+```
+kubectl run -n algotrade pvc-size-check --image=busybox --restart=Never --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"signal-api-data"}}],"containers":[{"name":"c","image":"busybox","command":["sh","-c","wc -l /data/signals.jsonl && du -sh /data/signals.jsonl"],"volumeMounts":[{"name":"d","mountPath":"/data"}]}]}}'
+sleep 5
+kubectl logs -n algotrade pvc-size-check
+kubectl delete pod -n algotrade pvc-size-check
+```
+Expected: < 10,000 lines and < 10MB.
+Flag: > 20MB → investigate store retention. Do not compact with `tail -5000`; raw tailing can delete the bar warmup needed by 500-bar strategies.
+
+## Auto-Fix Actions
+
+Attempt these fixes for flagged issues:
+
+- Pod not running: kubectl delete pod -n algotrade -l app=signal-api
+- signals.jsonl too large: create a PVC backup and record a MANUAL ACTION for structured compaction. The compaction must preserve at least 1,000 bars per feed/symbol/timeframe plus active signals, acknowledgements, positions, and recent logs; raw `tail -5000` is forbidden because logs can dominate the tail and starve strategy warmup.
+- Signal starvation: record days-since-last-signal in the log as an ACTION ITEM. Cannot auto-fix strategy params from this prompt. Document the gap.
+- Executor offline: cannot restart MT4 EA from here (MT4 terminal access needed). Flag as MANUAL ACTION.
+
+## Output
+
+Write a comprehensive log to /home/herbert/signal-algo-trade/logs/daily-trade-monitor.log:
+
+```
+=== 2026-04-26T12:00:00-04:00 ===
+Signal History:   WARN (1 total signal, last: XAUUSD LONG 2026-04-23, 3 days ago)
+StrategyEngine:   FAIL (no engine logs found)
+Bar Ingest:       PASS (signals in ingest response)
+EA Execution:     WARN (only "no active signal", 0 trades found)
+Active Signal:    PASS (none pending)
+Positions:        PASS (no open positions)
+Bars XAUUSD:      PASS (latest: 2026-04-26T11:59:00Z)
+Bars SPX500:      PASS (latest: 2026-04-26T11:58:00Z)
+Pods:             PASS (1/1 Running)
+Store:            PASS (2.1MB, 4100 lines)
+Fixes:            none
+Actions:          SIGNAL STARVATION: no signal for XAUUSD in 3 days. Check if market regime changed or strategy params too tight.
+```

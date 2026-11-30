@@ -1,0 +1,182 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0
+// © herbert00775
+//
+// Donchian Channel Breakout — Strategy
+// ─────────────────────────────────────────────────────────────────────────────
+// Core concept: Trade breakouts of N-period highest high / lowest low
+//
+// LOGIC
+//   1. Calculate highest high and lowest low over N bars
+//   2. Enter long on close above highest high
+//   3. Enter short on close below lowest low
+//   4. Stop = opposite channel band
+//   5. TP = fixed R:R
+//
+// Why it works: Fat-tailed returns — most directional gains come from a
+// minority of days. Donchian captures the "meat" of trending moves.
+// ─────────────────────────────────────────────────────────────────────────────
+
+//@version=6
+strategy('Donchian Channel Breakout', overlay=true,
+         initial_capital=100000,
+         default_qty_type=strategy.fixed, default_qty_value=1,
+         margin_long=0, margin_short=0,
+         commission_type=strategy.commission.percent, commission_value=0.1,
+         slippage=0, calc_on_every_tick=true,
+         max_bars_back=2000)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  INPUTS
+// ══════════════════════════════════════════════════════════════════════════════
+var string GRP1 = 'Channel'
+i_channel_len = input.int(20, 'Channel Length (bars)', group=GRP1)
+i_exit_len    = input.int(10, 'Exit Channel Length (bars)', group=GRP1)
+
+var string GRP2 = 'Entry Rules'
+i_trade_long  = input.bool(true,  'Trade Longs',  group=GRP2)
+i_trade_short = input.bool(true,  'Trade Shorts', group=GRP2)
+i_session     = input.session('',  'Trading Session (ET)', group=GRP2)
+i_trend_filter = input.bool(false, 'Require Trend Alignment', group=GRP2)
+i_trend_ema   = input.int(50, 'Trend EMA Length', group=GRP2)
+i_min_break_pct = input.float(0.0, 'Min Breakout Distance (%)', step=0.05, group=GRP2)
+
+var string GRP3 = 'Risk Management'
+i_use_sl      = input.bool(true, 'Use Stop Loss', group=GRP3)
+i_sl_type     = input.string('Opposite Band', 'SL Type', options=['Opposite Band', 'Fixed ATR Multiple'], group=GRP3)
+i_sl_atr_mult = input.float(1.5, 'SL ATR Multiple', step=0.1, group=GRP3)
+i_use_tp      = input.bool(true, 'Use Take Profit', group=GRP3)
+i_tp_rr       = input.float(2.0, 'Take Profit R:R', step=0.1, group=GRP3)
+i_max_sl_pts  = input.float(0.0, 'Max Stop Loss (pts, 0=unlimited)', group=GRP3)
+i_min_tp_pct  = input.float(0.10, 'Min TP Distance (%)', group=GRP3)
+
+var string GRP4 = 'Position Management'
+i_one_trade   = input.bool(true, 'One Trade at a Time', group=GRP4)
+i_max_trades_day = input.int(0, 'Max Trades Per Day (0=unlimited)', group=GRP4)
+i_min_bars_between = input.int(3, 'Min Bars Between Trades', group=GRP4)
+
+var string GRP5 = 'Debug'
+i_debug       = input.bool(true, 'Enable Debug Logs', group=GRP5)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  DONCHIAN CHANNELS
+// ══════════════════════════════════════════════════════════════════════════════
+upper = ta.highest(high, i_channel_len)
+lower = ta.lowest(low, i_channel_len)
+exit_upper = ta.highest(high, i_exit_len)
+exit_lower = ta.lowest(low, i_exit_len)
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  TREND FILTER
+// ══════════════════════════════════════════════════════════════════════════════
+trend_ema = ta.ema(close, i_trend_ema)
+trend_long  = close > trend_ema
+trend_short = close < trend_ema
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SESSION FILTER
+// ══════════════════════════════════════════════════════════════════════════════
+in_session = i_session == '' or time(timeframe.period, i_session) != 0
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  BREAKOUT DETECTION
+// ══════════════════════════════════════════════════════════════════════════════
+long_break  = close > upper[1]
+short_break = close < lower[1]
+
+if i_min_break_pct > 0.0
+    long_break  := long_break and (close - upper[1]) / upper[1] * 100.0 >= i_min_break_pct
+    short_break := short_break and (lower[1] - close) / lower[1] * 100.0 >= i_min_break_pct
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  SIGNAL LOGIC
+// ══════════════════════════════════════════════════════════════════════════════
+long_signal  = long_break and i_trade_long and in_session
+short_signal = short_break and i_trade_short and in_session
+
+if i_trend_filter
+    long_signal  := long_signal and trend_long
+    short_signal := short_signal and trend_short
+
+if i_one_trade
+    long_signal  := long_signal and strategy.position_size == 0
+    short_signal := short_signal and strategy.position_size == 0
+
+var int last_entry_bar = -9999
+if bar_index - last_entry_bar < i_min_bars_between
+    long_signal  := false
+    short_signal := false
+
+var int trades_today = 0
+var int last_trade_day = dayofmonth
+if dayofmonth != last_trade_day
+    trades_today := 0
+    last_trade_day := dayofmonth
+
+if i_max_trades_day > 0
+    long_signal  := long_signal and trades_today < i_max_trades_day
+    short_signal := short_signal and trades_today < i_max_trades_day
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  EXECUTION
+// ══════════════════════════════════════════════════════════════════════════════
+plot(upper, 'Upper', color=color.new(color.green, 50), linewidth=1)
+plot(lower, 'Lower', color=color.new(color.red, 50), linewidth=1)
+plot(trend_ema, 'Trend EMA', color=color.new(color.blue, 0), linewidth=1)
+
+// Long entry
+if long_signal
+    float sl = na
+    float tp = na
+    if i_use_sl
+        if i_sl_type == 'Opposite Band'
+            sl := lower[1]
+        else
+            sl := close - i_sl_atr_mult * ta.atr(14)
+        if i_max_sl_pts > 0 and not na(sl) and close - sl > i_max_sl_pts
+            sl := close - i_max_sl_pts
+    if i_use_tp and not na(sl)
+        risk = close - sl
+        if risk > 0
+            tp := close + risk * i_tp_rr
+            if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+                tp := na
+    strategy.entry('Long', strategy.long)
+    if not na(sl) and not na(tp)
+        strategy.exit('Long Exit', from_entry='Long', stop=sl, limit=tp)
+    else if not na(sl)
+        strategy.exit('Long Exit', from_entry='Long', stop=sl)
+    else if not na(tp)
+        strategy.exit('Long Exit', from_entry='Long', limit=tp)
+    last_entry_bar := bar_index
+    trades_today += 1
+    if i_debug
+        log.info('LONG DON | close=' + str.tostring(close) + ' upper=' + str.tostring(upper[1]) + ' tp=' + str.tostring(tp) + ' sl=' + str.tostring(sl))
+
+// Short entry
+if short_signal
+    float sl = na
+    float tp = na
+    if i_use_sl
+        if i_sl_type == 'Opposite Band'
+            sl := upper[1]
+        else
+            sl := close + i_sl_atr_mult * ta.atr(14)
+        if i_max_sl_pts > 0 and not na(sl) and sl - close > i_max_sl_pts
+            sl := close + i_max_sl_pts
+    if i_use_tp and not na(sl)
+        risk = sl - close
+        if risk > 0
+            tp := close - risk * i_tp_rr
+            if math.abs(tp - close) < close * i_min_tp_pct / 100.0
+                tp := na
+    strategy.entry('Short', strategy.short)
+    if not na(sl) and not na(tp)
+        strategy.exit('Short Exit', from_entry='Short', stop=sl, limit=tp)
+    else if not na(sl)
+        strategy.exit('Short Exit', from_entry='Short', stop=sl)
+    else if not na(tp)
+        strategy.exit('Short Exit', from_entry='Short', limit=tp)
+    last_entry_bar := bar_index
+    trades_today += 1
+    if i_debug
+        log.info('SHORT DON | close=' + str.tostring(close) + ' lower=' + str.tostring(lower[1]) + ' tp=' + str.tostring(tp) + ' sl=' + str.tostring(sl))

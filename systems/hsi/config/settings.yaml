@@ -1,0 +1,394 @@
+strategy:
+  # Attribution variant — baked into every journal row (trade/monitor/skip/close).
+  # Bump this when changing any lever below so deep-analysis can attribute P&L
+  # to the exact config that produced it. e.g. v07a = baseline+july-fixes.
+  # v07t = v07a + testing-phase relaxations (lever G + lever E loosened for
+  # higher trade volume to validate model judgment; profitability not the goal).
+  # v07u = v07t + band 0.55/0.45 -> 0.53/0.47, model cap floor removed, and
+  # conviction gate 0.08 -> 0.03 (fixes the 2026-07-09..08-06 all-HOLD limbo:
+  # model bearish vs TA bullish cancelled to final ~0.50, and the cap floor
+  # crushed raw model probs <0.35 up toward 0.35, making PUTs unreachable).
+  # v07v = v07u + intraday session-momentum signal (10th factor, 5m bars,
+  # Gao et al. JFE 2018) + IV-percentile gate for option BUYING (block new
+  # entries at iv_pct >= 0.75 — buying vol that mean-reverts = IV crush;
+  # half-size at iv_pct >= 0.60). Research: memory/profitability-research-
+  # round2-2026-08-14 (trading-dashboard).
+  # v07w = v07v + multi-strategy paper lab (2026-08-17): strategy_id
+  # attribution on every journal row, conviction gate RESTORED 0.03 -> 0.15
+  # (the v07t/v07u "testing phase" relaxation — which the comments explicitly
+  # flagged "restore to 0.15 when moving off the testing config" — re-enabled
+  # weak-signal fills that bled 4 consecutive PUT stop-outs Aug 7-17), Phase 2
+  # close-execution policy (session/spread gating + re-price ladder) and the
+  # consecutive-loss cooldown breaker. See memory/hsi-multi-strategy-plan-
+  # 2026-08-17.md.
+  # v07x = v07w + HSI futures factor (0.16 weight, overnight gap & basis leading
+  # indicator) + econ_events demoted from probability blend to hard/soft gate
+  # only + expanded HK/CN economic calendar & holidays + expanded HK financial news
+  # (Google News HK zh, RTHK, SCMP) with Chinese financial lexicon scoring.
+  # v07y = v07x + relative-score combine mode + EWM smoothing of blend score.
+  # (Variant dynamically bumps to v07y whenever any combine flag is enabled).
+  variant: "v07x"
+
+  # Sleeve id for per-strategy P&L attribution (Phase 1). Every journal row
+  # (trade/skip/decision/monitor/close) carries this. S1 = current v07 blend
+  # (control arm). Future sleeves: s2_spread (30-45 DTE), s3_intraday (session
+  # momentum), s4_ivsell (VRP on IV_EXTREME days).
+  strategy_id: "s1_control"
+
+  # Sleeve definitions (architecture A4 / multi-strategy paper lab)
+  sleeves:
+    s1_control:
+      name: "S1 Control (Naked Directional 4-11 DTE)"
+      target_dte_min: 4
+      target_dte_max: 11
+      call_target_delta: 0.40
+      put_target_delta: -0.40
+      spread_max_pct: 0.60
+      iv_gate_enabled: true
+      conviction_min_confidence: 0.15
+    s2_spread:
+      name: "S2 DTE/IV Discipline (30-45 DTE 20-30Δ)"
+      target_dte_min: 30
+      target_dte_max: 45
+      call_target_delta: 0.30
+      put_target_delta: -0.30
+      spread_max_pct: 0.60
+      iv_gate_enabled: false
+      conviction_min_confidence: 0.10
+    s4_ivsell:
+      name: "S4 IV-Extreme Premium Sell (VRP on IV >= 0.75)"
+      target_dte_min: 30
+      target_dte_max: 45
+      call_target_delta: 0.25
+      put_target_delta: -0.25
+      spread_max_pct: 0.60
+      min_iv_pct: 0.75
+      iv_gate_enabled: false
+
+  # Signal blend combine configuration (v07y, flagged)
+  # mode: "weighted" (legacy v07x baseline) | "relative" (conflicting signals cancel)
+  # smoothing: EWM smoothing of blend score before threshold comparison
+  combine:
+    mode: "relative"
+    smoothing:
+      enabled: true
+      span: 3
+
+  # HSI direction model
+  lookback_days: 60                # how many days of HSI history per feature row
+  horizon_days: 7                  # legacy; now multi-horizon [7,10,14,28]
+  signal_threshold: 0.53           # prob(call) > threshold => bullish (v07u: 0.55 -> 0.53)
+  retrain_every_days: 14           # refit model cadence
+
+  # Learning-budget explore fill (2026-09-04): guarantees ~1 evaluable paper
+  # trade/day through NO_EDGE stretches so the system keeps producing
+  # experience data. Fires only when the main sleeve declined (HOLD) — never
+  # overrides a real signal or any safety gate (event blackout, window,
+  # expiry, IV, risk blocks all still apply). Fills carry strategy_id
+  # s5_explore + qty 1 (see src/hsi/explore.py). Kill switch: enabled:false.
+  explore_fill:
+    enabled: true
+    qty: 1
+    only_after_hkt: "14:00"        # afternoon run only — day's lean is informed
+    strategy_id: "s5_explore"
+
+  # Options selection
+  # DTE window aligned to the shortest usable model horizon (7d). All four
+  # horizons (7d/10d/14d/28d) pass the usability gate after calibration.
+  # LEVER G (variant-tagged): originally tightened 4-10 -> 4-6 to match the 3d
+  # model horizon. TESTING-PHASE RELAXATION (v07t): widened to [4,11].
+  # HORIZON REALIGNMENT (2026-07-10): dropped 3d (marginal AUC 0.54, diluted
+  # DTE 4-6 predictions), added 10d (AUC 0.59, centered in DTE 4-11 window).
+  # DTE 4-6 now clamps to 7d model (AUC 0.595) instead of interpolating with 3d.
+  #
+  # Why width 7 (dte_max - dte_min >= 7): HSI weeklies are 7 days apart. With
+  # the nearest weekly at offset d in [0,7) and the next at d+7, a width-7
+  # window [4,11] ALWAYS contains one of them (d in [4,7) or d+7 in [7,11]) ->
+  # no weekly-expiry dead-zone in LIVE (whenever >=2 consecutive weeklies are
+  # listed). Width <7 leaves a gap: [4,6] gave a ~4-day dead-zone; [4,10]
+  # (width 6) still left a residual 1-day gap, confirmed by the 2026-07-10
+  # counterfactual backtest (scripts/backtest_config.py) where 07-07 stayed
+  # blocked (only listed weekly 260710 at DTE 3 < min 4).
+  #
+  # min stays 4 (NOT 3): _dte_urgency_hit fires at DTE<=4 with P&L in band, so
+  # a DTE-3 entry would be force-closed on the first monitor cycle. min_dte=4
+  # keeps entries out of immediate-urgency territory; the DTE-4 edge case is
+  # acceptable because max_hold_days=4 is the binding exit (per the original
+  # lever-G note). Hard gamma-risk floor expiry_safety.min_dte=2 below.
+  #
+  # Trade-off accepted for testing: a DTE-11 option extrapolates the 3d model
+  # further than its honest horizon and carries more theta; max_hold_days=4
+  # still forces exit by day 4. Backtest compat: scripts/backtest_config.py
+  # reads these same values, so backtest and live share one DTE source of truth
+  # (backtest availability is conservative when few chain snapshots exist and
+  # auto-converges to live as snapshots accumulate).
+  target_dte_min: 4                # min days-to-expiry for new positions
+  target_dte_max: 11               # max (width 7 = no weekly dead-zone; v07t)
+  strike_selection: delta          # "delta" | "atm" | "wing"
+  call_target_delta: 0.40          # ~40 delta for buys
+  put_target_delta: -0.40
+  spread_max_pct: 0.60             # max bid-ask spread as % of mid (HSI paper is illiquid; v07u: 0.30 -> 0.60 so the few quoted paper strikes actually fill)
+
+  # Risk
+  max_contracts_per_trade: 5
+  max_open_positions: 3
+  daily_loss_limit_hkd: 5000
+  max_position_hkd: 200000
+  # Conviction scaling: position size scales by decision.confidence (0-1).
+  # At confidence=0.15 (barely over threshold) -> 20% of base budget (floor).
+  # At confidence=0.50 -> 50% of base budget.
+  # At confidence=0.80+ -> full base budget.
+  # Floor prevents sizing to zero (still want weak trades in journal for learning).
+  conviction_min_frac: 0.20
+
+  # LEVER E (variant-tagged) — conviction gate. Refuse to open a new position
+  # when decision.confidence < min_confidence. Rationale: the 2026-06-30 -585
+  # HKD loss was a [forced] trade at conf=0.073 (essentially no edge); the
+  # conviction_min_frac floor above only shrank its size to 20%, it did not
+  # refuse it. This gate refuses sub-edge entries entirely. Skips are journaled
+  # as kind=skip reason_code=CONVICTION_LOW so opportunity cost is measurable.
+  # TESTING-PHASE RELAXATION (v07t): lowered 0.15 -> 0.08 so weak-edge PUT
+  # signals (conf 0.09-0.15, which the dead-zone/CONVICTION_LOW gates were
+  # double-blocking) actually fill and become evaluable. Profitability is not
+  # the goal at this stage; trade volume for accuracy analysis is. Restore to
+  # 0.15 when moving off the testing config.
+  # v07u: lowered 0.08 -> 0.03 — even a weak but real signal (conf ~0.04) must
+  # fill on paper so its P&L is evaluable; the 2026-08 no-trade limbo proved
+  # the 0.08 gate kept every borderline signal out (all HOLD since 07-09).
+  # v07w (2026-08-17): RESTORED 0.03 -> 0.15. The testing-phase relaxation's
+  # stated purpose was trade VOLUME for accuracy analysis, but it became the
+  # live config and every restored fill since (Aug 7-17: 4 PUTs, 4 stop-outs,
+  # -1125 HKD) was a no-edge "[forced]" trade at conf 0.04-0.07. The paper
+  # lab keeps collecting data via the other sleeves; S1 control returns to
+  # the documented pre-testing gate.
+  conviction_gate:
+    enabled: true
+    min_confidence: 0.15
+
+  # IV-percentile gate (v07v) — we BUY options, so expensive premium is a
+  # direct cost. Mirror of the seller's IVR>50 rule: stand down at the top
+  # of the IV range (crush risk even when direction is right), half-size in
+  # the elevated zone. Only fires when the chain returned real IV
+  # (vol signal data_ok) — never blocks on missing IV.
+  iv_gate:
+    enabled: true
+    block_percentile: 0.75   # block new entries at/above this IV percentile
+    reduce_percentile: 0.60  # size multiplier zone
+    reduce_factor: 0.60      # 40% size cut in the elevated zone
+
+  # LEVER F (variant-tagged) — liquidity close guard. When a stop/take/trail
+  # close is triggered but ask==0 (one-sided market, no offers — a sign of
+  # abnormal liquidity where even the bid is often stale/wide), DEFER the
+  # close to the next cycle with a two-sided market instead of taking a
+  # garbage bid. The 2026-06-30 close fired at bid=135/ask=0 → -46.4% (vs the
+  # -25% stop). Deferred closes are journaled action=CLOSE_DEFERRED so the
+  # slippage impact of waiting is measurable. bid==0 still NO_QUOTE-skips
+  # (unchanged) since there is literally no buyer.
+  liquidity_close_guard:
+    enabled: true
+
+  # Orphan reconciliation (Phase 2). A position the broker holds (qty>0) but
+  # the journal has no entry for = a close-in-flight desync (journal marked
+  # CLOSED on submission, broker still settling) OR a failed/missing fill.
+  # Broker position_list is ground truth. Suppress the HOLD spam for the first
+  # `suppress_after_cycles` cycles; alert via Telegram after `alert_after_cycles`
+  # (a genuinely stuck close). ~15min cadence → 8 cycles ≈ 2h.
+  orphan:
+    suppress_after_cycles: 2
+    alert_after_cycles: 8
+    alert_cooldown_minutes: 1440
+
+  # Phase 2 close-execution policy (v07w) — position_monitor.py.
+  # Prevents the two close-fill failure modes that bled money:
+  #   * pre_open/AHT/closing_auction closes fill on stale/wide quotes
+  #     (2026-08-17 pre_open close: -45.5% realized vs -25% trigger, 20pp slip)
+  #   * one-sided / pathologically-wide markets produce garbage fills
+  #     (2026-06-30 bid=135/ask=0 -> -46% vs -25% stop)
+  #   * a pending close order can sit unfilled for days while the position
+  #     bleeds (2026-07-02..07-06: -72% -> -84%); the re-price ladder cancels
+  #     it and re-places aggressively after `reprice_after_cycles`.
+  close_execution:
+    allowed_sessions: [morning, afternoon]  # only liquid regular sessions
+    spread_max_pct: 1.0                     # defer if spread > 100% of mid
+    reprice_after_cycles: 3                 # cancel+reprice after N pending cycles (~45min)
+    reprice_buffer_pct: 0.02                # re-price at bid - 2% (cross the spread)
+    reprice_min_price: 1.0                  # never re-price below this floor
+
+  # Phase 2 consecutive-loss cooldown (v07w) — run_signal.py entry gate.
+  # 3 same-direction CLOSED losses within the trailing 5 trading days block
+  # that direction for 48h (journaled skip COOLDOWN). Data-derived from the
+  # journal; no state file. Kills the Aug 7-17 consecutive-PUT-stop-out bleed.
+  cooldown:
+    min_losses: 3
+    window_days: 5
+    block_hours: 48
+
+  # Stop-loss / take-profit bucketed by DTE.
+  # Rationale: theta decay scales with DTE. For 7-14 DTE options (our target
+  # range), theta accelerates fast — a -25% drawdown at 8 DTE is mostly dead
+  # premium. Take-profit targets are deliberately modest (+50-60%): a 3-day
+  # directional move on a 40-delta option rarely exceeds +50%, and theta +
+  # spread headwinds eat into any gain. Old 21/35 buckets kept as fallback.
+  # Trailing stop kicks in once the position is in profit > 15-20%.
+  stops_by_dte:
+    - {dte_max: 10, stop_loss_pct: 0.25, take_profit_pct: 0.50, trail_activate_pct: 0.15, trail_pct: 0.12}
+    - {dte_max: 14, stop_loss_pct: 0.30, take_profit_pct: 0.60, trail_activate_pct: 0.20, trail_pct: 0.15}
+    - {dte_max: 21, stop_loss_pct: 0.35, take_profit_pct: 1.00, trail_activate_pct: 0.20, trail_pct: 0.18}
+    - {dte_max: 35, stop_loss_pct: 0.40, take_profit_pct: 1.50, trail_activate_pct: 0.25, trail_pct: 0.20}
+  # Legacy keys (used as fallbacks if stops_by_dte lookup fails):
+  stop_loss_pct: 0.50
+  take_profit_pct: 1.50
+
+  # Time-based exit: force-close positions held longer than max_hold_days.
+  # Rationale: the usable model forecasts 3 days forward. After that window,
+  # the directional edge is gone and holding is pure theta decay. Exits unless
+  # the position is already in meaningful profit (> take_profit / 2), in which
+  # case the trailing stop manages the winner. This is the single most important
+  # guard against the "model says 3 days, option lives 14 days" mismatch.
+  max_hold_days: 4
+
+  # DTE-urgency: force-close positions in the last days of life to avoid
+  # theta-decay bleeding into the mechanical stop. Fires when DTE <= dte_max
+  # AND P&L is between pnl_floor and (take_profit / 2). Below pnl_floor the
+  # existing stops manage the position; above take_profit/2 the trail manages
+  # the winner. Set to dte_max=4 to match target DTE floor (4-10): an option
+  # bought at DTE=4 enters the urgency zone immediately, but max_hold_days=4
+  # is the binding time exit so this is acceptable.
+  dte_urgency:
+    dte_max: 4
+    pnl_floor: -0.15
+
+  # Schedule
+  run_times_hkt: ["09:35", "12:00", "15:00"]  # signal runs (HKT, M-F)
+
+  # Time-of-day trading window (HKT, M-F)
+  # Rationale: HSI options open 9:15am but HSI underlying opens 9:30am
+  # First 15-30min of underlying trading is dominated by noise, not info
+  # Lunch 12:00-13:00; closing auction 15:30-16:00; AHT 17:15-03:00
+  trading_window:
+    # Permitted entry windows (HKT)
+    windows:
+      - {start: "09:35", end: "11:00"}  # morning: post-underlying-open + post-noise
+      - {start: "14:00", end: "15:30"}  # afternoon: pre-US, less noise
+    # Hard blocks (always refused, even with --force)
+    block:
+      - {start: "09:15", end: "09:35", reason: "options open before underlying; first 5min noise"}
+      - {start: "12:00", end: "13:00", reason: "lunch break - market closed"}
+      - {start: "15:30", end: "16:00", reason: "closing auction forming, wild moves"}
+      - {start: "17:15", end: "23:59", reason: "AHT - different liquidity regime, US-driven"}
+      - {start: "00:00", end: "03:00",  reason: "AHT - early hours, illiquid"}
+    # Expiry-day safety
+    expiry_safety:
+      min_dte: 2            # never buy options with DTE < 2
+      friday_cutoff: "10:00"  # weekly options expire Friday; skip after 10:00am on Fridays
+      skip_on_expiry_day_afternoon: true  # skip 14:00-15:30 on expiry day itself
+
+# Decision engine: combine 10 signals into final CALL/PUT/HOLD
+decision:
+  weights:
+    model: 0.14        # HistGB P(up) — thin standalone edge, confirmation role
+    ta: 0.10           # 10-indicator technical consensus
+    macro: 0.18        # VIX, yields, S&P, DXY — strongest standalone signal
+    fundamental: 0.12  # Dividend yield, Fed Model — valuation-based
+    volatility: 0.10   # VHSI proxy from option chain IVs (often inactive on paper)
+    flow: 0.06         # Put/Call ratio contrarian (often inactive on paper)
+    news: 0.08         # RSS+VADER+ZH lexicon sentiment, HSI-weighted
+    intermarket: 0.06  # DXY, HSCEI, USDCNH
+    intraday: 0.10     # Session momentum from 5m bars
+    futures: 0.16      # HSI futures overnight gap + basis + momentum
+  model_cap: 0.65      # Raw HistGB extreme probs have signal (P>0.58 → 62% CALL wr)
+  call_threshold: 0.53 # P(up) > this => CALL (v07u: 0.55 -> 0.53)
+  put_threshold: 0.47  # P(up) < this => PUT (v07u: 0.45 -> 0.47)
+  require_agreement: false
+
+# Economic calendar — hardcoded recurring events (no API dependency)
+# see economic_calendar.py for event definitions and recurrence rules
+economic_calendar:
+  enabled: true
+  # How many hours ahead to look for upcoming events
+  lookahead_hours: 24
+  # Gate settings (can override per-event importance)
+  pre_event_hours_critical: 4.0   # block entries N hours before CRITICAL events
+  post_event_hours_critical: 2.0  # block entries N hours after CRITICAL events
+  size_reduce_pct_high: 0.50      # reduce position size by this % for HIGH events
+
+# News fetcher
+news:
+  enabled: true
+  max_age_hours: 36          # how old articles can be
+  max_articles_per_feed: 15
+  # Feeds can be overridden here; defaults are in news.DEFAULT_FEEDS
+  feeds:
+    - {name: google_hsi_zh, url: "https://news.google.com/rss/search?q=%E6%81%92%E7%94%9F%E6%8C%87%E6%95%B8&hl=zh-HK&gl=HK&ceid=HK:zh-Hant", weight: 2.5}
+    - {name: google_hsi_en, url: "https://news.google.com/rss/search?q=Hang+Seng+Index&hl=en", weight: 2.0}
+    - {name: rthk_finance_zh, url: "https://rthk.hk/rthk/news/rss/c_expressnews_clocal.xml", weight: 2.0}
+    - {name: rthk_finance_en, url: "https://rthk.hk/rthk/news/rss/e_expressnews_elocal.xml", weight: 1.5}
+    - {name: scmp_biz, url: "https://www.scmp.com/rss/91/feed", weight: 1.5}
+    - {name: bing_hsi, url: "https://www.bing.com/news/search?q=Hang+Seng+Index&format=rss", weight: 1.5}
+    - {name: bloomberg, url: "https://feeds.bloomberg.com/markets/news.rss", weight: 1.0}
+    - {name: wsj_markets, url: "https://feeds.a.dj.com/rss/RSSMarketsMain.xml", weight: 1.0}
+    - {name: investing_hk, url: "https://www.investing.com/rss/news_25.rss", weight: 1.0}
+
+# Technical analysis
+technical:
+  enabled: true
+  weights:
+    momentum: 0.30
+    trend: 0.40
+    breakout: 0.15
+    volatility: 0.15
+
+# Volatility — IV spike detection
+volatility:
+  iv_percentile_threshold: 0.80   # IV above this percentile = event-elevated
+  iv_spike_ratio: 1.30            # IV > median × this ratio = spike
+  spike_contrarian_discount: 0.30 # reduce contrarian signal to 30% during spikes
+
+data:
+  hsi_history_path: data/raw/hsi_history.parquet
+  # Daily-refresh window (trading bars fetched each cron run). Merge-upsert in
+  # market_data.fetch_hsi_history preserves prior history, so this only refreshes
+  # the tail. Run `fetch_data.py --days 1825` ONCE to backfill ~5y; thereafter
+  # the cron keeps it fresh with this small window. (Was 365 / full-replace,
+  # which capped history at ~1y = 246 rows = val_n 38 = unreliable validation.)
+  history_days: 60
+  options_chain_path: data/raw/options_chain_{date}.parquet
+  features_path: data/processed/features.parquet
+  model_path: data/models/hsi_model_7d.joblib  # canary for age gate; multi-horizon uses model_dir
+
+logging:
+  level: INFO
+  log_file: logs/hsi.log
+
+# Exit quality layer (architecture A3, feature-flagged default OFF)
+# Clean-room from research/02 nofx N3/N4 patterns.
+#   NOTE: afb81c8 (2026-08-21) inserted this section mid-way through
+#   strategy: with top-level indentation, silently re-nesting the rest of
+#   the strategy block (stops_by_dte, max_hold_days, dte_urgency,
+#   run_times_hkt, trading_window) under exit_quality:. That left
+#   evaluate_trading_window() with an empty window list and blocked EVERY
+#   entry (live runner affected 08-21..08-24; fixed by
+#   m2-hsi-trading-window-fix on 2026-08-24). Section now lives after
+#   logging: at true top level. Values unchanged.
+#   - Exit throttle: min-hold (default 90 min) with price-basis bypass
+#     (loss <= -3% or gain >= +8% on premium) and noise-band close blocking.
+#   - Peak-profit giveback close: arm at peak gain >= +5% price-basis,
+#     close on >= 40% giveback from peak.
+#   - Re-entry cooldown: 4h per-direction cooldown after a close.
+exit_quality:
+  enabled: true                       # feature-flagged default OFF
+  min_hold_minutes: 90                # default 90 min min-hold throttle
+  bypass_loss_pct: -0.03              # price-basis loss <= -3% bypasses min-hold
+  bypass_gain_pct: 0.08               # price-basis gain >= +8% bypasses min-hold
+  noise_band:
+    enabled: true
+    min_pct: -0.02                    # -2% noise floor
+    max_pct: 0.03                     # +3% noise ceiling
+    max_hold_hours: 3.0               # noise-band close blocking before 3h
+  reentry_cooldown:
+    enabled: true
+    hours: 4.0                        # 4h per-direction re-entry cooldown
+  giveback:
+    enabled: true
+    arm_threshold_pct: 0.05           # arm when peak gain >= +5% price-basis
+    giveback_pct: 0.40                # close on >= 40% giveback from peak

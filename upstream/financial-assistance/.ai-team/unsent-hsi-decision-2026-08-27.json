@@ -1,0 +1,76 @@
+{
+  "system": "hsi",
+  "date": "2026-08-27",
+  "generated_at": "2026-08-27T09:00:00Z",
+  "model": "opencode-go/muse-spark-1.2-contributor",
+  "memory_path": "/home/herbert/financial-assistance/hsi/memory/ai-team/decisions/2026-08-27.md",
+  "market_context": "Dashboard prechecks unreachable (all 7 files {\"error\":\"unreachable\"}); journal is source of truth: variant v07y 29 decisions 01:00-07:45 UTC (HKT 09:00-15:45) with futures/intermarket as sidecar and econ event US Initial Jobless Claims 20:30 HKT non-blackout.",
+  "rules_checked": [
+    {
+      "rule": "hsi.model-only",
+      "status": "pass",
+      "detail": "Direction from model only: HOLD 26 / CALL 3 / PUT 0 across 29 decision rows; no override (v07y relative, span 3)."
+    },
+    {
+      "rule": "hsi.band",
+      "status": "pass",
+      "detail": "Band [0.47,0.53]; final_prob 0.4970-0.5409 avg 0.5085; 26 HOLD all inside band, 3 CALL-side out, 0 PUT-side; 0 HOLD band violations."
+    },
+    {
+      "rule": "hsi.conviction",
+      "status": "block",
+      "detail": "No conviction: max band distance 0.0109 (0.5409 vs 0.53) < 0.03 gate and internal conf max 0.0695 < 0.150 -> 2 CONVICTION_LOW + 1 NO_LIQUID_OPTION skips; spread null (field absent)."
+    },
+    {
+      "rule": "hsi.fired-unfilled",
+      "status": "pass",
+      "detail": "0 fired CALL/PUT (3 directional CALL rows gated, never placed); 0 pending fills, 0 kind:trade rows; nothing to echo."
+    },
+    {
+      "rule": "hsi.sizing",
+      "status": "pass",
+      "detail": "0 orders placed; model's own qty (5 on 2 gated CALL candidates) respected; no added size; cap floor not near (0 open)."
+    },
+    {
+      "rule": "hsi.no-edge-ok",
+      "status": "pass",
+      "detail": "26/29 NO_EDGE (89%) is expected HOLD stretch; no invented trade. Gate working as designed."
+    },
+    {
+      "rule": "hsi.iv-sentiment",
+      "status": "pass",
+      "detail": "iv_percentile 0.00-0.69 avg 0.10 (low); news 0.49-0.53; IV/sentiment never flipped HOLD into CALL."
+    },
+    {
+      "rule": "global.hold-default",
+      "status": "pass",
+      "detail": "Spread null + max conviction 0.0109 < 0.03 + 0 positions + prechecks unreachable -> HOLD, not a guess."
+    },
+    {
+      "rule": "global.no-martingale",
+      "status": "pass",
+      "detail": "0 open positions, 0 fresh size; nothing to average into."
+    }
+  ],
+  "decisions": [
+    {
+      "symbol": "HSI",
+      "action": "HOLD",
+      "confidence": null,
+      "size_hint": null,
+      "rationale": "Model HOLD 26 / CALL 3 / PUT 0, final_prob 0.4970-0.5409 avg 0.5085; max band distance 0.0109 < 0.03 gate and internal conf max 0.0695 < 0.150 -> all 3 CALL rows skipped (2 CONVICTION_LOW, 1 NO_LIQUID_OPTION); spread null. 0 fired, 0 orders, 0 fills, 0 open (journal 29d+29s+0t, monitor 0 positions).",
+      "risk_flags": [
+        "CALL probes gated: max conf 0.0695 vs 0.150 gate, band dist 0.0109 vs 0.03",
+        "decision-row spread null (schema gap) - unverifiable",
+        "dashboard prechecks unreachable - degraded observability"
+      ]
+    }
+  ],
+  "overall": "HOLD",
+  "summary": "HOLD: 26 NO_EDGE + 3 CALL probes all gated by conviction (max band distance 0.0109 < 0.03, conf 0.0695 < 0.150); spread absent. 0 fired, 0 fills, 0 open positions. Gate working; no trade warranted.",
+  "errors": [
+    "Dashboard prechecks unreachable: all 7 precheck-hsi-*.json return {\"error\":\"unreachable\"} - journal/logs/state used as source of truth (brief confirms degraded observability only)",
+    "Journal decision rows carry no spread field (schema gap) - spread null/unverifiable",
+    "Dashboard /api/market and /api/health unreachable via curl (INGEST_API_KEY present) - recurring gap"
+  ]
+}

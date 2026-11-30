@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TradingChart — Pine Script Trading Platform</title>
+  <meta name="description" content="Local TradingView-like charting platform with Pine Script support">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📈</text></svg>">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Top Toolbar -->
+    <header id="toolbar">
+      <div class="toolbar-left">
+        <div class="logo">
+          <span class="logo-icon">📈</span>
+          <span class="logo-text">TradingChart</span>
+        </div>
+        <div class="toolbar-separator"></div>
+        <div class="instrument-selector">
+          <select id="instrument-select">
+            <option value="">Select Instrument</option>
+          </select>
+        </div>
+        <div class="timeframe-bar" id="timeframe-bar">
+          <button class="tf-btn active" data-tf="1m">1m</button>
+          <button class="tf-btn" data-tf="5m">5m</button>
+          <button class="tf-btn" data-tf="15m">15m</button>
+          <button class="tf-btn" data-tf="30m">30m</button>
+          <button class="tf-btn" data-tf="1h">1H</button>
+          <button class="tf-btn" data-tf="4h">4H</button>
+          <button class="tf-btn" data-tf="1d">1D</button>
+          <button class="tf-btn" data-tf="1w">1W</button>
+        </div>
+        <div class="date-range-bar" id="date-range-bar">
+          <label class="date-filter" for="date-from">
+            <span>From</span>
+            <input type="datetime-local" id="date-from">
+          </label>
+          <label class="date-filter" for="date-to">
+            <span>To</span>
+            <input type="datetime-local" id="date-to">
+          </label>
+          <button id="btn-apply-range" class="toolbar-btn toolbar-btn-compact" title="Apply date range">Apply</button>
+          <button id="btn-clear-range" class="toolbar-btn toolbar-btn-compact" title="Clear date range">Clear</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <button id="btn-import" class="toolbar-btn" title="Import CSV">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1v10M4 7l4 4 4-4M2 13h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Import CSV
+        </button>
+        <button id="btn-toggle-editor" class="toolbar-btn" title="Toggle Editor">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M1 3h14M1 8h14M1 13h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Editor
+        </button>
+        <button id="btn-toggle-console" class="toolbar-btn" title="Toggle Console">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 4l4 4-4 4M8 12h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Console
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <div id="main-content">
+      <!-- Chart Area -->
+      <div id="chart-container">
+        <div id="chart" class="chart-area"></div>
+        <!-- Strategy Tabs -->
+        <div id="strategy-tabs" class="strategy-tabs hidden">
+          <button class="strategy-tab active" data-tab="overview">Overview</button>
+          <button class="strategy-tab" data-tab="trades">Trades</button>
+          <button class="strategy-tab" data-tab="equity">Equity</button>
+        </div>
+        <div id="strategy-report" class="strategy-report hidden"></div>
+      </div>
+
+      <!-- Right Panel (Editor) -->
+      <div id="editor-panel" class="panel editor-panel">
+        <div class="panel-header">
+          <div class="panel-tabs">
+            <button class="panel-tab active" data-tab="editor">Pine Editor</button>
+            <button class="panel-tab" data-tab="scripts">Scripts</button>
+          </div>
+          <div class="panel-actions">
+            <button id="btn-new-script" class="action-btn" title="New Script">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </button>
+            <button id="btn-save-script" class="action-btn" title="Save Script">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M11 1H3a2 2 0 00-2 2v8a2 2 0 002 2h8a2 2 0 002-2V4L9 1z" stroke="currentColor" stroke-width="1.2"/><path d="M9 1v3H5" stroke="currentColor" stroke-width="1.2"/><path d="M4 8h6M4 10h4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            </button>
+            <button id="btn-run-script" class="action-btn run-btn" title="Run Script (Ctrl+Enter)">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 1.5l9 5.5-9 5.5V1.5z" fill="currentColor"/></svg>
+              Run
+            </button>
+          </div>
+        </div>
+        <div id="editor-tab-content" class="tab-content">
+          <div id="script-name-bar" class="script-name-bar">
+            <input type="text" id="script-name" value="Untitled Script" placeholder="Script name...">
+          </div>
+          <div id="code-editor" class="code-editor"></div>
+        </div>
+        <div id="scripts-tab-content" class="tab-content hidden">
+          <div id="scripts-list" class="scripts-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Console -->
+    <div id="console-panel" class="panel console-panel hidden">
+      <div class="panel-header">
+        <div class="panel-tabs">
+          <button class="panel-tab active" data-tab="logs">Logs</button>
+          <button class="panel-tab" data-tab="data">Data</button>
+          <button class="panel-tab" data-tab="js">JS Console</button>
+        </div>
+        <div class="panel-actions">
+          <span id="console-count" class="console-count">0</span>
+          <button id="btn-clear-console" class="action-btn" title="Clear">Clear</button>
+        </div>
+      </div>
+      <div id="console-logs" class="console-content"></div>
+      <div id="console-data" class="console-content hidden"></div>
+      <div id="console-js" class="console-content hidden">
+        <div id="js-output" class="js-output"></div>
+        <div class="js-input-bar">
+          <span class="js-prompt">&gt;</span>
+          <input type="text" id="js-input" placeholder="Type JavaScript..." autocomplete="off">
+        </div>
+      </div>
+    </div>
+
+    <!-- CSV Import Modal -->
+    <div id="import-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-content">
+        <h2>Import CSV Data</h2>
+        <p class="modal-desc">Upload a CSV file with OHLC candlestick data (1-minute bars).</p>
+        <p class="modal-desc">Auto-import also watches the local `import/` folder. Filenames like `Bitcoin_vs_US_Dollar_GMT+0_NO-DST_M1.csv` are mapped to `BTCUSD` automatically.</p>
+        <div class="form-group">
+          <label for="import-instrument">Instrument / Symbol</label>
+          <input type="text" id="import-instrument" placeholder="Optional if the filename already identifies the symbol">
+        </div>
+        <div class="form-group">
+          <label for="import-file">CSV File</label>
+          <div class="file-drop-zone" id="file-drop-zone">
+            <svg width="40" height="40" viewBox="0 0 40 40" fill="none"><path d="M20 5v20M12 17l8 8 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 28v5h30v-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <p>Drag & drop CSV file here or <span class="browse-link">browse</span></p>
+            <p class="file-name" id="file-name"></p>
+            <input type="file" id="import-file" accept=".csv" class="hidden">
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-cancel-import" class="btn btn-secondary">Cancel</button>
+          <button id="btn-confirm-import" class="btn btn-primary">Import</button>
+        </div>
+        <div id="import-progress" class="import-progress hidden">
+          <div class="progress-bar"><div class="progress-fill"></div></div>
+          <p class="progress-text">Importing...</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
