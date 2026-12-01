@@ -102,6 +102,11 @@ TAKER_SIZE_TIERS = ((30, 15), (20, 10))
 #: time; ``taker_max_price_override`` pins it in tests.
 TAKER_MAX_PRICE_CENTS = 60
 
+#: Taker entry price floor in cents (0 = legacy, no floor). Under honest
+#: TWAP + Gamma settlement the longshot bands (10-29c) lose 6-10c/share;
+#: EV rises monotonically with entry price, so sub-floor takers are skipped.
+TAKER_MIN_PRICE_CENTS = 0
+
 
 # ---------------------------------------------------------------------------
 # pure helpers (unit-testable without any state)
@@ -220,6 +225,7 @@ class StrategyEngine:
         self.taker_cap_override: Optional[int] = None
         self.taker_cutoff_override: Optional[float] = None
         self.taker_max_price_override: Optional[int] = None
+        self.taker_min_price_override: Optional[int] = None
         self.taker_size_tiers_override = None
         # window_id -> taker micro-bets submitted (per-window chase cap)
         self._taker_counts: Dict[str, int] = {}
@@ -265,6 +271,16 @@ class StrategyEngine:
             return max(1, min(99, int(config.ENGINE_TAKER_MAX_PRICE_CENTS)))
         except AttributeError:            # pre-ceiling config snapshot
             return TAKER_MAX_PRICE_CENTS
+
+    @property
+    def taker_min_price(self) -> int:
+        """Entry floor: never pay below this for a taker micro-bet."""
+        if self.taker_min_price_override is not None:
+            return max(0, min(99, int(self.taker_min_price_override)))
+        try:
+            return max(0, min(99, int(config.ENGINE_TAKER_MIN_PRICE_CENTS)))
+        except AttributeError:            # pre-floor config snapshot
+            return TAKER_MIN_PRICE_CENTS
 
     @property
     def taker_size_tiers(self):
@@ -606,6 +622,8 @@ class StrategyEngine:
             return "no_level"
         if int(take_level) > self.taker_max_price:
             return "price_cap"
+        if int(take_level) < self.taker_min_price:
+            return "price_floor"
         if not str(rec.get(candidate["side_key"]) or ""):
             return "no_token"
         try:
@@ -670,7 +688,24 @@ class StrategyEngine:
                 })
             except Exception:  # noqa: BLE001
                 pass
-
+        elif baseline_reason == "price_floor":
+            # Symmetric to price_cap: attribute the sub-floor skip so the
+            # longshot bleed is visible on the tape.
+            try:
+                self.tape.append({
+                    "kind": "INFO", "ts": time.time(),
+                    "symbol": _symbol_for(window_id),
+                    "window_id": window_id,
+                    "text": f"micro-bet skipped @{baseline['take_level']}c < "
+                            f"floor {self.taker_min_price}c "
+                            f"(edge {baseline['edge_cents']:.1f}c)",
+                    "meta": {"technique": "price_floor",
+                             "edge_cents": round(baseline["edge_cents"], 2),
+                             "take_px": int(baseline["take_level"]),
+                             "floor_cents": self.taker_min_price},
+                })
+            except Exception:  # noqa: BLE001
+                pass
         advice = None
         if self.advisor_source is not None:
             asset = str(rec.get("asset") or _symbol_for(window_id).split("-")[0])

@@ -356,6 +356,39 @@ class TestDirectionalMicroBets:
         strat.tick(now=1_000.0)
         assert [o for o in broker.orders if o.kind == "TAKER"]
 
+    def test_taker_blocked_below_price_floor(self, strategy_module):
+        # Cheap longshots are the bleed (post-v4.57 EV 10-29c = -6..-10c/sh).
+        # fair46 vs ask 22: edge fires, floor 45 blocks, price_floor INFO row.
+        books = {UP: (20, 22), DOWN: (76, 80)}
+        broker = PaperBroker(cash=10_000.0,
+                             quote_provider=_book_map(books),
+                             window_lookup=_window_registry())
+        strat = strategy_module.StrategyEngine(
+            broker,
+            fair_source=lambda wid: {"p_up": 0.46},
+            window_lookup=_window_registry(),
+            quote_provider=_book_map(books))
+        strat.taker_min_price_override = 45
+        strat._registry_snapshot = lambda: {
+            W: {"id": W, "status": "ACTIVE",
+                "up_token": UP, "down_token": DOWN}}
+        strat.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"] == []
+        skips = [e for e in strat.tape.snapshot()
+                 if (e.get("meta") or {}).get("technique") == "price_floor"]
+        assert skips
+        # Same book with the floor off trades (legacy behavior preserved).
+        strat2 = strategy_module.StrategyEngine(
+            broker,
+            fair_source=lambda wid: {"p_up": 0.46},
+            window_lookup=_window_registry(),
+            quote_provider=_book_map(books))
+        strat2._registry_snapshot = lambda: {
+            W: {"id": W, "status": "ACTIVE",
+                "up_token": UP, "down_token": DOWN}}
+        strat2.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"]
+
     def test_taker_blocked_above_price_ceiling(self, strategy_module):
         # fair 80 vs mid 50 → take_level 52? no: force a high ask. Books at
         # mid 72 (ask 74 > 60 ceiling) with fair 85 → edge fires but the

@@ -69,6 +69,8 @@ BARE_ALIAS_TO_KEY = {
     "TAKER_CUTOFF_S": "ENGINE_TAKER_CUTOFF_S",
     # taker entry price ceiling: live bands above 60c ran negative
     "TAKER_MAX_PRICE_CENTS": "ENGINE_TAKER_MAX_PRICE_CENTS",
+    # taker entry price floor: post-TWAP-parity longshot bands (<45c) bleed
+    "TAKER_MIN_PRICE_CENTS": "ENGINE_TAKER_MIN_PRICE_CENTS",
     "BOOK_MAX_AGE_S": "ENGINE_BOOK_MAX_AGE_S",
     "PAPER_MIRROR_LIVE": "ENGINE_PAPER_MIRROR_LIVE",
     # MiroFish paper advisor (ingest token deliberately excluded)
@@ -85,7 +87,8 @@ BARE_ALIAS_TO_KEY.update({k: k for k in (
     "ENGINE_DB_PATH", "ENGINE_MAX_ORDER_RATE_PER_TICK",
     "ENGINE_MAX_SINGLE_ORDER_SHARES", "ENGINE_ENABLE_MAKER",
     "ENGINE_MAX_TAKER_PER_WINDOW", "ENGINE_TAKER_CUTOFF_S",
-    "ENGINE_TAKER_MAX_PRICE_CENTS", "ENGINE_BOOK_MAX_AGE_S",
+    "ENGINE_TAKER_MAX_PRICE_CENTS", "ENGINE_TAKER_MIN_PRICE_CENTS",
+    "ENGINE_BOOK_MAX_AGE_S",
     "ENGINE_PAPER_MIRROR_LIVE", "ENGINE_MIROFISH_MODE", "ENGINE_MIROFISH_MAX_AGE_S",
     "ENGINE_MIROFISH_MAX_DELTA_CENTS", "ENGINE_MIROFISH_MIN_CONFIDENCE")})
 
@@ -171,6 +174,12 @@ class Config:
         # negative while every band <=60c was positive.
         self.ENGINE_TAKER_MAX_PRICE_CENTS = int(
             _env("ENGINE_TAKER_MAX_PRICE_CENTS", 60))
+        # Taker entry price floor in cents. Post-v4.57 (honest TWAP + Gamma
+        # settlement) realized EV/share rises monotonically with entry price:
+        # 10-19c -9.9c, 20-29c -6.3c, 30-39c -1.8c, 45-49c +2.6c. Longshot
+        # takers are systematically overpaid. 0 keeps legacy behavior.
+        self.ENGINE_TAKER_MIN_PRICE_CENTS = int(
+            _env("ENGINE_TAKER_MIN_PRICE_CENTS", 0))
         # Real fills need fresh quotes. Production CLOB books carry a local
         # received_ts; older/injected books without it keep legacy behavior.
         self.ENGINE_BOOK_MAX_AGE_S = float(

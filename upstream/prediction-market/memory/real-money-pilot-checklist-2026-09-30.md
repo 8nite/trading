@@ -1,6 +1,6 @@
 ---
 title: Real-money pilot checklist 2026-09-30 (do NOT trade live yet)
-date_modified: 2026-10-28
+date_modified: 2026-12-01
 tags: [polymarket, real-money, pilot, risk, executor, shadow, readiness]
 status: active
 related: [INDEX, fixes-2026-09-25-paper-realism, equity-audit-2026-09-22, fixes-2026-09-19]
@@ -951,3 +951,25 @@ Auto-pilot rules (ALL enforced in code, fail-closed):
     `memory/pilot-recon-retention-2026-12-01.md`. Paper Nov-29→Dec-01
     −$2.97k under honest accounting (expected, R2 still FAIL).
     Live readiness UNCHANGED: do NOT resume.
+  - 2026-12-01 (later, read-only go/no-go check for operator): engine
+    `v4.57` pod 2.7d / 0 restarts / 8 threads / tick err null / p95
+    781ms, fetch 8min, CB CLOSED, mirror v4 1280 accepts (83 today),
+    recon GREEN 18:05Z. BUT paper equity 123,166 (11-29 02:51Z) →
+    119,825 now = **−$3,342 in 2.7d** (last 24h −$1,004), exactly the
+    replay's −4.32¢/share EV (CI −7.38¢). R1 shipped but R2 (edge) still
+    FAIL → flip to live = burn $187 on a negative-EV book. Standing
+    halt intact with the now-stale leg-4 reason (v4.58 fixed the cause;
+    dashboard health shows `warn` for that text only). Verdict: **NO
+    resume**; needs an entry-edge change or a live-native
+    take-profit/hard-cut exit that mirrors green ≥7d first.
+  - 2026-12-01 (same day, FIX DEPLOYED — user asked to stop the bleed):
+    cash-truth attribution over the 2.7d honest regime found EV/share
+    monotone in entry price (10-19c −9.6c, 20-29c −6.5c, 30-39c −2.3c,
+    40-44c −0.6c, 45-49c **+2.6c**) while settlement source (gamma vs
+    fallback) lost on both sides — longshot takers are the leak. Added
+    `ENGINE_TAKER_MIN_PRICE_CENTS` (default 0), set **45** in prod;
+    `v4.59-taker-floor` deployed 20:30Z (anchor reset, 0 restarts,
+    690 tests). Replay counterfactual on the same 2.7d: floor 0 −$3,272
+    vs floor 45 **+$190**. Live flags untouched. Full note:
+    [[taker-price-floor-v4.59-2026-12-01]]. R2 unchanged (thin edge, no
+    resume); watch the 45-60c band 3-7d and revert if negative.
