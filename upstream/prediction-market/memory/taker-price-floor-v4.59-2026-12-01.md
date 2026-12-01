@@ -74,3 +74,12 @@ Counterfactual on the same 2.7 days: floor 0 → **−$3,272**; floor 30¢ →
   P&L but is not the loss driver (both subsets lose).
 - Watch: if the 45-60¢ band prints negative over the next 3-7 days, revert
   the floor to 0 and treat directional micro-bets as having no edge.
+
+## Early live observation (first 20 min after 20:30Z)
+
+- 473-500 `price_floor` skips, concentrated at 1-12¢ (the worst buckets).
+- 2 fills, both legal (47¢, 48¢); no sub-floor BUY.
+- Fill rate ≈ 12% of the old flow (as predicted by the 12% share share ≥45¢);
+  expected daily volume ~800-4,000 shares depending on volatility.
+- Health green (8/8 threads, p95 ~600ms), live flags still 0/0, halt intact.
+
