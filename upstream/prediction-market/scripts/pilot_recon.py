@@ -87,6 +87,36 @@ def bal1155(holder: str, token_id: str) -> int:
                                 "latest"]), 16)
 
 
+def missing_shadow_twins(query_fn, fills, now_s: float,
+                           retention_days: float) -> list:
+    """Leg-4 check: every live fill needs a SHADOW twin within ±2h.
+
+    SHADOW twins live in engine_tape, which prune_historical_telemetry
+    drops after ENGINE_DB_RETENTION_DAYS (14d). Fills older than that
+    can never have a twin again — flagging them false-halts forever.
+    Skip those (fail-closed: a fill with no usable ts is still checked).
+    """
+    missing: list = []
+    horizon = float(retention_days) * 86400.0 + 86400.0
+    for f in fills:
+        wid = str(f.get("window_id") or "")
+        try:
+            fts = float(f.get("ts") or 0)
+        except (TypeError, ValueError):
+            fts = 0.0
+        if fts and fts < now_s - horizon:
+            print(f"{wid} predates tape retention — twin check skipped",
+                  flush=True)
+            continue
+        rows = query_fn(
+            "SELECT COUNT(*) c FROM engine_tape WHERE kind='SHADOW' AND "
+            "window_id=? AND ts >= ? - 7200 AND ts <= ? + 7200",
+            (wid, fts, fts))
+        if not rows or int(rows[0]["c"]) == 0:
+            missing.append(f"no shadow twin for live fill {wid}")
+    return missing
+
+
 def telegram(text: str) -> None:
     token = os.environ.get("ENGINE_TELEGRAM_BOT_TOKEN", "")
     chat = os.environ.get("ENGINE_TELEGRAM_CHAT_ID", "")
@@ -342,14 +372,10 @@ def main() -> int:
             print(f"holding {b:.2f} of ...{tid[-12:]}", flush=True)
 
     # --- leg 4: every live fill has a shadow twin ----------------------
-    for f in fills:
-        wid = str(f.get("window_id") or "")
-        rows = repo.query(
-            "SELECT COUNT(*) c FROM engine_tape WHERE kind='SHADOW' AND "
-            "window_id=? AND ts >= ? - 7200 AND ts <= ? + 7200",
-            (wid, float(f.get("ts") or 0), float(f.get("ts") or 0)))
-        if not rows or int(rows[0]["c"]) == 0:
-            problems.append(f"no shadow twin for live fill {wid}")
+    for problem in missing_shadow_twins(
+            repo.query, fills, time.time(),
+            float(getattr(config, "ENGINE_DB_RETENTION_DAYS", 14.0))):
+        problems.append(problem)
 
     if problems:
         reason = "pilot-recon mismatch: " + " | ".join(problems)[:400]

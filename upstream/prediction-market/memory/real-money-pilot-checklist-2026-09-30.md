@@ -940,3 +940,14 @@ Auto-pilot rules (ALL enforced in code, fail-closed):
     4 OPEN TRIMs on 2 settled windows (inert) + 2 Sep zombie positions
     ($34.25, Gamma-confirmed losers). LAN pod observed Running vs
     documented 0 — not touched (Cluster Rule). Live readiness UNCHANGED.
+  - 2026-12-01: PILOT-RECON FALSE-HALT FIX (agent, no questions asked).
+    v4.56 14d tape prune vs leg-4 all-time twin check → 5 Failed recon
+    runs since 11-30 (exit 2, standing false halt). Fixed in
+    `v4.58-recon-retention` (leg-4 skips fills older than retention,
+    3 new tests, 688 green; digest `sha256:f393ef7b…`); CronJob-only
+    apply, engine anchor 2026-11-29T02:51:00Z intact; one-off verify job
+    GREEN (`60 fills, pUSD 187.46, spent 12.71`), then deleted. Halt
+    stays set (operator clears at real resume). Full note:
+    `memory/pilot-recon-retention-2026-12-01.md`. Paper Nov-29→Dec-01
+    −$2.97k under honest accounting (expected, R2 still FAIL).
+    Live readiness UNCHANGED: do NOT resume.
