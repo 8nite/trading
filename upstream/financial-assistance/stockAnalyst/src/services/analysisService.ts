@@ -213,8 +213,9 @@ export class AnalysisService {
       fcfYieldScore.score +
       // suddenDeath was previously computed but never affected scoring or
       // filtering — distressed cash-flow patterns passed through with full
-      // points. Apply a flat penalty so distress actually vetoes.
-      (suddenDeath ? -3 : 0);
+      // points. Apply a hard penalty so distress actually vetoes (mean score
+      // is ~7, p90 ~23, so -8 drops flagged names out of the top ranks).
+      (suddenDeath ? -8 : 0);
 
     // Skip only when there is genuinely no data, not when positives cancel
     // negatives (old check dropped real zero-score stocks while passing
@@ -537,7 +538,7 @@ export class AnalysisService {
       const cff = at(CFF, yearFromEnd);
       const ni = at(netIncome, yearFromEnd);
 
-      if (fn === 'CFOIF') return (cfo ?? 0) > 0 && (cfi ?? 0) < 0 && (cff ?? 0) > 0;
+      if (fn === 'CFOIF') return (cfo ?? 0) > 0 && (cfi ?? 0) < 0 && (cff ?? 0) <= 0;
       if (fn === 'CFI') return (cfi ?? 0) < 0;
       if (fn === 'CFOI') return (cfo ?? 0) - (cfi ?? 0) > 0;
       // Free cash flow shouldn't depend on financing (CFF): focus on CFO - CFI.
@@ -828,6 +829,14 @@ export class AnalysisService {
    * Max +3 points for strong recent returns.
    */
   private momentumScore(returns: { month1: number; threeMonth: number; sixMonth: number; year: number }) {
+    // Crash veto: no momentum points while in an active drawdown — a stale
+    // 1Y high must not promote a stock crashing in the last 1-3M.
+    if (returns.threeMonth < -10 || returns.month1 < -15) {
+      return {
+        score: 0,
+        detail: `momentum vetoed (drawdown: 1M=${returns.month1}%, 3M=${returns.threeMonth}%)`,
+      };
+    }
     let score = 0;
     // Reward recent outperformance (capped to avoid pure momentum chasing)
     // Thresholds adjusted to capture strong performance (beating market significantly)
@@ -837,6 +846,8 @@ export class AnalysisService {
     if (returns.threeMonth > 10) score += 1;
     if (returns.sixMonth > 20) score += 1;
     if (returns.year > 25) score += 1;
+    // Short history (<1y) can't claim a full trend: cap at 1 point.
+    if (returns.year === 0 && score > 1) score = 1;
     return {
       score,
       detail: `momentum: 3M=${returns.threeMonth}%, 6M=${returns.sixMonth}%, 1Y=${returns.year}%`,
@@ -925,11 +936,12 @@ export class AnalysisService {
       details.push(`PEG ${fundamentals.peg.toFixed(2)} < 1.5`);
     }
 
-    // PE < 35: Avoid extreme overvaluation
+    // PE < 25: avoid overvaluation (25 ≈ growth-at-reasonable-price ceiling;
+    // the old <35 bar passed ~90% of the market and barely discriminated).
     // We also want PE > 0 to ensure profitable
-    if (typeof fundamentals.pe === 'number' && fundamentals.pe > 0 && fundamentals.pe < 35) {
+    if (typeof fundamentals.pe === 'number' && fundamentals.pe > 0 && fundamentals.pe < 25) {
       score += 1;
-      details.push(`PE ${fundamentals.pe.toFixed(1)} < 35`);
+      details.push(`PE ${fundamentals.pe.toFixed(1)} < 25`);
     }
 
     return {
@@ -1126,7 +1138,11 @@ export class AnalysisService {
     }
 
     // If CFO > NI: cash-backed earnings (good quality)
-    // If NI > CFO significantly: high accruals (poor quality)
+    // If NI >> CFO significantly: high accruals (poor quality)
+    // Worst case: burning cash (CFO<0) while reporting profits (NI>0) — classic accrual red flag.
+    if (cfo < 0 && netIncome > 0) {
+      return { score: -1, detail: 'CFO<0<NI (cash burn + reported profit)' };
+    }
     if (cfo > 0 && netIncome > 0) {
       if (cfo >= netIncome) {
         return { score: 1, detail: 'CFO≥NI (quality earnings)' };
@@ -1210,11 +1226,9 @@ export class AnalysisService {
   }
 
   /**
-   * Debt-to-Equity Score: Rewards low leverage (Buffett/Lynch principle).
-   * D/E < 0.5: +1 (very low debt - excellent)
-   * D/E < 1.0: +0.5 (low debt - good)
-   * D/E > 2.0: -1 (high debt - penalty)
-   * Range: -1 to +1 points.
+   * Debt-to-Equity Score: penalty-only (reward side is already covered by
+   * financialHealthScore + liabilities dupont + Piotroski leverage leg —
+   * rewarding it again here triple-counts one ratio). Range: -1 to 0.
    */
   private debtToEquityScore(metrics: MetricMap) {
     const getRecent = (key: string): number | null => this.recentMetric(metrics, key);
@@ -1236,17 +1250,11 @@ export class AnalysisService {
 
     const debtToEquity = totalLiabilities / equity;
 
-    if (debtToEquity < 0.5) {
-      return { score: 1, detail: `D/E ${debtToEquity.toFixed(2)} (very low debt)` };
-    }
-    if (debtToEquity < 1.0) {
-      return { score: 0.5, detail: `D/E ${debtToEquity.toFixed(2)} (low debt)` };
-    }
     if (debtToEquity > 2.0) {
       return { score: -1, detail: `D/E ${debtToEquity.toFixed(2)} (high debt)` };
     }
 
-    return { score: 0, detail: `D/E ${debtToEquity.toFixed(2)} (moderate)` };
+    return { score: 0, detail: `D/E ${debtToEquity.toFixed(2)} (ok)` };
   }
 
   /**
@@ -1278,7 +1286,10 @@ export class AnalysisService {
     const fcfYield = (fcf / fundamentals.marketCap) * 100;
 
     if (fcf < 0) {
-      return { score: -1, detail: `FCF Yield ${fcfYield.toFixed(1)}% (negative FCF)` };
+      // Only true cash burn (CFO<=0) is penalized; CFO-positive growth
+      // investment (heavy CapEx year) scores 0, not -1.
+      if (cfo <= 0) return { score: -1, detail: `FCF Yield ${fcfYield.toFixed(1)}% (cash burn)` };
+      return { score: 0, detail: `FCF Yield ${fcfYield.toFixed(1)}% (investing year)` };
     }
     if (fcfYield > 8) {
       return { score: 1, detail: `FCF Yield ${fcfYield.toFixed(1)}% (excellent)` };
