@@ -1,9 +1,9 @@
 ---
 title: Prediction Market — Memory Index
-date_modified: 2026-12-01
+date_modified: 2026-12-03
 tags: [index, polymarket, paper-trading, engine]
 status: active
-related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01]
+related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03]
 ---
 
 # Prediction Market — Memory Index
@@ -43,6 +43,7 @@ Live at https://polymarket.nexvision.cc (k8s ns `trading`, svc `polymarket`).
 | Unified parity v4.56 + TWAP alignment v4.57 (V2 fee, Gamma id fix, mirror v4, R1 $162.46 halt, 60s-TWAP benchmark) | `unified-parity-v4.56-v4.57-2026-11-29.md` |
 | Pilot-recon retention fix v4.58 (leg-4 skips fills older than 14d tape; 5 false halts) | `pilot-recon-retention-2026-12-01.md` |
 | Taker price floor v4.59 (sub-45¢ longshots bleed −6..−10¢/sh; floor +$190/2.7d) | `taker-price-floor-v4.59-2026-12-01.md` |
+| Health check 2026-12-03 (floor working, bleed −$112/d, no deploy) | `health-check-2026-12-03.md` |
 | Pilot creds setup + auth-check scripts | `../scripts/pilot_creds_setup.py`, `../scripts/pilot_auth_check.py` |
 
 ## Gotchas (do not rediscover)

@@ -275,6 +275,9 @@ class StrategyEngine:
     @property
     def taker_min_price(self) -> int:
         """Entry floor: never pay below this for a taker micro-bet."""
+        # ponytail: floor gates the order LIMIT (worst_px); the fill VWAP
+        # may print lower (cheaper depth averaged in) — favorable, not a leak.
+        # MINT arb legs are exempt by design (set economics, not direction).
         if self.taker_min_price_override is not None:
             return max(0, min(99, int(self.taker_min_price_override)))
         try:
