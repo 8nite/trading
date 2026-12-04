@@ -1,4 +1,4 @@
-import { getMT4Health, getMT4Signals, getMT4Instruments, getMT4SymbolSpec, getMT4Reconciliation, getRiskGateDenials, KNOWN_MT4_DENIAL_CODES, getMT4Positions, buildMT4TradeHistory, buildMT4OpenPositions, type MT4DenialRow } from "@/lib/mt4";
+import { getMT4Health, getMT4Signals, getMT4Instruments, getMT4SymbolSpec, getMT4Reconciliation, getRiskGateDenials, KNOWN_MT4_DENIAL_CODES, getMT4Positions, buildMT4TradeHistory, buildMT4OpenPositions, summarizeMT4ForwardTest, filterMT4ClosedTrades, type MT4DenialRow, type MT4ForwardSummary } from "@/lib/mt4";
 import { getMT4Pnl } from "@/lib/pnl";
 import { cumulative } from "@/lib/equity";
 import { EquityCurve } from "@/components/EquityCurve";
@@ -10,7 +10,7 @@ import { SocialTradesPanel } from "@/components/SocialTradesPanel";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function MT4SignalsPage() {
+export default async function MT4SignalsPage({ searchParams }: { searchParams?: { symbol?: string; direction?: string; lane?: string; days?: string } }) {
   const [health, signals, instruments, specs, recon, social, socialTrades, denials, mt4pnl, mt4pos] = await Promise.allSettled([
     getMT4Health(),
     getMT4Signals({ limit: 30 }),
@@ -34,6 +34,32 @@ export default async function MT4SignalsPage() {
   const tradingState = riskGate?.trading_state ? String(riskGate.trading_state).toUpperCase() : null;
   const denialRows: MT4DenialRow[] = denials.status === "fulfilled" ? denials.value : [];
   const pnl = mt4pnl.status === "fulfilled" ? mt4pnl.value : null;
+  const closedTrades = mt4pos.status === "fulfilled" && mt4pos.value
+    ? buildMT4TradeHistory((mt4pos.value as any)?.positions ?? [])
+    : [];
+  const forwardSummary = closedTrades.length > 0 ? summarizeMT4ForwardTest(closedTrades) : null;
+  const historyFilter = {
+    symbol: searchParams?.symbol,
+    direction: searchParams?.direction,
+    lane: searchParams?.lane,
+  };
+  const historyDays = Number(searchParams?.days);
+  const historyDaysValid = Number.isFinite(historyDays) && historyDays > 0 ? historyDays : null;
+  const historyFiltered = Boolean(historyFilter.symbol || historyFilter.direction || historyFilter.lane || historyDaysValid);
+  const historyCutoff = historyDaysValid ? Date.now() - historyDaysValid * 86_400_000 : null;
+  const historyTrades = historyFiltered
+    ? filterMT4ClosedTrades(closedTrades, historyFilter).filter(
+        (t) => historyCutoff == null || new Date(t.closeTime).getTime() >= historyCutoff,
+      )
+    : closedTrades;
+  const historyLabel = [
+    historyFilter.symbol?.toUpperCase(),
+    historyFilter.direction?.toUpperCase(),
+    historyFilter.lane === "quarantine" ? "Q lane" : historyFilter.lane === "live" ? "live lane" : null,
+    historyDaysValid ? `last ${historyDaysValid}d` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div>
@@ -146,19 +172,43 @@ export default async function MT4SignalsPage() {
           </div>
 
           {pnl?.available && (
-            <EquityCurve
-              title="Equity Curve — cumulative realized P&L (30d)"
-              series={cumulative(pnl.byDay30d.map((d) => d.net))}
-              summary={
-                <span className="flex flex-wrap gap-x-3 gap-y-1 text-fg-2">
-                  <span>30d: <span className={(pnl.total30d ?? 0) >= 0 ? "up" : "down"}>{fmtPnl(pnl.total30d)}</span></span>
-                  <span>7d: <span className={(pnl.total7d ?? 0) >= 0 ? "up" : "down"}>{fmtPnl(pnl.total7d)}</span></span>
-                  {pnl.count30d != null && <span>{pnl.count30d} trades</span>}
-                  {pnl.winRate30d != null && <span>WR {(pnl.winRate30d * 100).toFixed(0)}%</span>}
-                </span>
-              }
-              footnote="Cumulative realized P&L from closed signal-api positions (profit + commission + swap), USD. Matches the Overview rollup."
-            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+              <EquityCurve
+                title="Equity Curve — cumulative realized P&L (30d)"
+                series={cumulative(pnl.byDay30d.map((d) => d.net))}
+                summary={
+                  <span className="flex flex-wrap gap-x-3 gap-y-1 text-fg-2">
+                    <span>30d: <span className={(pnl.total30d ?? 0) >= 0 ? "up" : "down"}>{fmtPnl(pnl.total30d)}</span></span>
+                    <span>7d: <span className={(pnl.total7d ?? 0) >= 0 ? "up" : "down"}>{fmtPnl(pnl.total7d)}</span></span>
+                    {pnl.count30d != null && <span>{pnl.count30d} trades</span>}
+                    {pnl.winRate30d != null && <span>WR {(pnl.winRate30d * 100).toFixed(0)}%</span>}
+                  </span>
+                }
+                footnote="Cumulative realized P&L from closed signal-api positions (profit + commission + swap), USD. Matches the Overview rollup."
+              />
+              {forwardSummary && (
+                <EquityCurve
+                  title="Equity Curve — cumulative realized P&L (90d)"
+                  series={cumulative(forwardSummary.byDay90d.map((d) => d.net))}
+                  summary={
+                    <span className="flex flex-wrap gap-x-3 gap-y-1 text-fg-2">
+                      <span>90d: <span className={forwardSummary.w90d.net >= 0 ? "up" : "down"}>{fmtPnl(forwardSummary.w90d.net)}</span></span>
+                      <span>all: <span className={forwardSummary.allTime.net >= 0 ? "up" : "down"}>{fmtPnl(forwardSummary.allTime.net)}</span></span>
+                      <span>{forwardSummary.w90d.trades} trades</span>
+                      {forwardSummary.w90d.pf != null && <span>PF {forwardSummary.w90d.pf.toFixed(2)}</span>}
+                      <span>maxDD {fmtPnl(-forwardSummary.w90d.maxDD)}</span>
+                    </span>
+                  }
+                  footnote="90-day forward-test trajectory (live + quarantine lanes) so longer-window drawdowns stay visible alongside 30d."
+                />
+              )}
+            </div>
+          )}
+
+          {forwardSummary && (
+            <Section title="Forward-Test Performance by Symbol & Direction (30d vs 90d)">
+              <MT4ForwardBreakdown summary={forwardSummary} />
+            </Section>
           )}
 
           {h.runtime.bars && (
@@ -287,9 +337,9 @@ export default async function MT4SignalsPage() {
             )}
           </Section>
 
-          <Section title="Trade History (paired)">
+          <Section title="Trade History (paired)" id="trade-history">
             {mt4pos.status === "fulfilled" && mt4pos.value ? (
-              <MT4HistoryTable trades={buildMT4TradeHistory((mt4pos.value as any)?.positions ?? [])} />
+              <MT4HistoryTable trades={historyTrades} filtered={historyFiltered} filterLabel={historyLabel} />
             ) : (
               <div className="text-down text-xs font-mono">unavailable</div>
             )}
@@ -345,9 +395,9 @@ export default async function MT4SignalsPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <div className="card mb-3">
+    <div id={id} className="card mb-3">
       <div className="px-3 py-2 border-b border-line-1 text-xs uppercase tracking-wider text-fg-2">{title}</div>
       <div className="p-3">{children}</div>
     </div>
@@ -392,6 +442,79 @@ function fmtPnl(n: number | null | undefined): string {
   return `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
 }
 
+function MT4ForwardBreakdown({ summary }: { summary: MT4ForwardSummary }) {
+  const { w7d, w30d, w90d, allTime, byStrategy } = summary;
+  return (
+    <>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 mb-2 text-xs text-fg-2 font-mono">
+        <span>7d: <span className={w7d.net >= 0 ? "up" : "down"}>{fmtPnl(w7d.net)}</span> ({w7d.trades}tr · PF {w7d.pf != null ? w7d.pf.toFixed(2) : "—"})</span>
+        <span>30d: <span className={w30d.net >= 0 ? "up" : "down"}>{fmtPnl(w30d.net)}</span> (live {fmtPnl(w30d.liveNet)} / Q {fmtPnl(w30d.quarantineNet)} · DD {fmtPnl(-w30d.maxDD)})</span>
+        <span>90d: <span className={w90d.net >= 0 ? "up" : "down"}>{fmtPnl(w90d.net)}</span> (live {fmtPnl(w90d.liveNet)} / Q {fmtPnl(w90d.quarantineNet)} · DD {fmtPnl(-w90d.maxDD)})</span>
+        <span>All: <span className={allTime.net >= 0 ? "up" : "down"}>{fmtPnl(allTime.net)}</span> ({allTime.trades}tr)</span>
+      </div>
+      <table className="tight">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Dir</th>
+            <th>Lane</th>
+            <th className="text-right">30d Tr</th>
+            <th className="text-right">30d WR</th>
+            <th className="text-right">30d PF</th>
+            <th className="text-right">30d Net</th>
+            <th className="text-right">90d Tr</th>
+            <th className="text-right">90d WR</th>
+            <th className="text-right">90d PF</th>
+            <th className="text-right">90d Net</th>
+            <th className="text-right">90d DD</th>
+            <th>Verify</th>
+          </tr>
+        </thead>
+        <tbody>
+          {byStrategy.map((r) => (
+            <tr key={r.key}>
+              <td className="font-mono">{r.symbol}</td>
+              <td className={r.direction === "LONG" || r.direction === "BUY" ? "up" : "down"}>{r.direction || "—"}</td>
+              <td>{r.lane === "quarantine" ? <span className="badge warn">Q</span> : <span className="muted text-xs">live</span>}</td>
+              <td className="num">{r.stats30d.trades}</td>
+              <td className="num">{r.stats30d.winRate != null ? `${(r.stats30d.winRate * 100).toFixed(0)}%` : "—"}</td>
+              <td className="num">{r.stats30d.pf != null ? r.stats30d.pf.toFixed(2) : "—"}</td>
+              <td className={`num ${r.stats30d.net >= 0 ? "up" : "down"}`}>{fmtPnl(r.stats30d.net)}</td>
+              <td className="num">{r.stats90d.trades}</td>
+              <td className="num">{r.stats90d.winRate != null ? `${(r.stats90d.winRate * 100).toFixed(0)}%` : "—"}</td>
+              <td className="num">{r.stats90d.pf != null ? r.stats90d.pf.toFixed(2) : "—"}</td>
+              <td className={`num ${r.stats90d.net >= 0 ? "up" : "down"}`}>{fmtPnl(r.stats90d.net)}</td>
+              <td className="num muted">{fmtPnl(-r.stats90d.maxDD)}</td>
+              <td className="text-xs whitespace-nowrap">
+                <a
+                  className="hover:underline"
+                  href={`?symbol=${encodeURIComponent(r.symbol)}&direction=${encodeURIComponent(r.direction)}&lane=${r.lane}&days=30#trade-history`}
+                  title="List the 30d closed trades behind this row"
+                >
+                  30d
+                </a>
+                {" / "}
+                <a
+                  className="hover:underline"
+                  href={`?symbol=${encodeURIComponent(r.symbol)}&direction=${encodeURIComponent(r.direction)}&lane=${r.lane}&days=90#trade-history`}
+                  title="List the 90d closed trades behind this row"
+                >
+                  90d
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="text-xs muted mt-1">
+        Source: signal-api positions from demo account <span className="font-mono">executor-11646892</span>.
+        &quot;live&quot; = main lane (magic 26032601), Q = quarantine lane (26032602) — neither is a real-money account.
+        Use verify 30d / 90d to list the trades behind a window; the default history view is capped at the newest 50.
+      </div>
+    </>
+  );
+}
+
 function statusBadge(s: string) {
   if (!s) return <span className="badge muted">—</span>;
   const u = s.toUpperCase();
@@ -401,16 +524,24 @@ function statusBadge(s: string) {
   return <span className="badge muted">{u}</span>;
 }
 
-function MT4HistoryTable({ trades }: { trades: import("@/lib/mt4").MT4ClosedTrade[] }) {
-  if (trades.length === 0) return <div className="muted text-xs">no closed trades</div>;
+function MT4HistoryTable({ trades, filtered = false, filterLabel }: { trades: import("@/lib/mt4").MT4ClosedTrade[]; filtered?: boolean; filterLabel?: string }) {
+  if (trades.length === 0) return (
+    <div className="muted text-xs">
+      {filtered ? <>no closed trades match this filter · <a href="/mt4-signals#trade-history" className="hover:underline">clear filter</a></> : "no closed trades"}
+    </div>
+  );
+  const shown = filtered ? trades : trades.slice(0, 50);
   const wins = trades.filter((t) => t.net > 0).length;
   const net = trades.reduce((a, t) => a + t.net, 0);
   return (
     <>
-      <div className="flex gap-4 mb-2 text-xs text-fg-2">
-        <span>showing {Math.min(50, trades.length)} of {trades.length} closed</span>
-        <span>{wins}W/{trades.length - wins}L</span>
-        <span className={net >= 0 ? "up" : "down"}>net {net >= 0 ? "+" : ""}${net.toFixed(2)}</span>
+      <div className="flex flex-wrap gap-4 mb-2 text-xs text-fg-2">
+        <span>
+          {filtered ? `all ${trades.length} matching ${filterLabel ?? ""}` : `newest 50 of ${trades.length} closed`}
+        </span>
+        <span>{wins}W/{trades.length - wins}L{filtered ? "" : " all-time"}</span>
+        <span className={net >= 0 ? "up" : "down"}>net {net >= 0 ? "+" : ""}${net.toFixed(2)}{filtered ? "" : " all-time"}</span>
+        {filtered && <a href="/mt4-signals#trade-history" className="hover:underline">clear filter</a>}
       </div>
       <table className="tight">
         <thead>
@@ -427,7 +558,7 @@ function MT4HistoryTable({ trades }: { trades: import("@/lib/mt4").MT4ClosedTrad
           </tr>
         </thead>
         <tbody>
-          {trades.slice(0, 50).map((t) => (
+          {shown.map((t) => (
             <tr key={t.ticket}>
               <td className="muted text-xs font-mono">{t.ticket}</td>
               <td className="font-mono">{t.symbol}</td>

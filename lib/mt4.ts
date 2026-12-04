@@ -413,6 +413,7 @@ export type MT4ClosedTrade = {
   swap: number;
   net: number;
   magic?: number;
+  quarantine?: boolean;
 };
 
 export type MT4OpenPosition = {
@@ -453,6 +454,7 @@ export function buildMT4TradeHistory(positions: any[]): MT4ClosedTrade[] {
       swap: Number(p.swap ?? 0),
       net: mt4Net(p),
       magic: p.magic != null ? Number(p.magic) : undefined,
+      ...(p.quarantine || Number(p.magic) === 26032602 ? { quarantine: true } : {}),
     });
   }
   out.sort((a, b) => String(b.closeTime).localeCompare(String(a.closeTime)));
@@ -481,6 +483,150 @@ export function buildMT4OpenPositions(positions: any[]): MT4OpenPosition[] {
   }
   out.sort((a, b) => String(a.openTime).localeCompare(String(b.openTime)));
   return out;
+}
+
+// ─── Forward-test multi-window & per-symbol analytics ─────────────────────
+
+export type MT4WindowStats = {
+  trades: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+  net: number;
+  pf: number | null;
+  avgWin: number | null;
+  avgLoss: number | null;
+  maxDD: number;
+  liveNet: number;
+  quarantineNet: number;
+};
+
+export type MT4StrategyBreakdownRow = {
+  key: string;
+  symbol: string;
+  direction: string;
+  lane: "live" | "quarantine";
+  stats30d: MT4WindowStats;
+  stats90d: MT4WindowStats;
+};
+
+export type MT4ForwardSummary = {
+  w7d: MT4WindowStats;
+  w30d: MT4WindowStats;
+  w90d: MT4WindowStats;
+  allTime: MT4WindowStats;
+  byDay90d: { date: string; net: number }[];
+  byStrategy: MT4StrategyBreakdownRow[];
+};
+
+const MS_PER_DAY = 86_400_000;
+
+function calcWindowStats(trades: MT4ClosedTrade[]): MT4WindowStats {
+  const asc = [...trades].sort((a, b) => String(a.closeTime).localeCompare(String(b.closeTime)));
+  let wins = 0, losses = 0, grossWin = 0, grossLoss = 0;
+  let net = 0, liveNet = 0, quarantineNet = 0;
+  let eq = 0, peak = 0, maxDD = 0;
+  for (const t of asc) {
+    net += t.net;
+    if (t.quarantine || t.magic === 26032602) quarantineNet += t.net;
+    else liveNet += t.net;
+    if (t.net > 0) { wins++; grossWin += t.net; }
+    else if (t.net < 0) { losses++; grossLoss += Math.abs(t.net); }
+    eq += t.net;
+    if (eq > peak) peak = eq;
+    if (peak - eq > maxDD) maxDD = peak - eq;
+  }
+  return {
+    trades: asc.length,
+    wins,
+    losses,
+    winRate: asc.length > 0 ? wins / asc.length : null,
+    net,
+    pf: grossLoss > 0 ? grossWin / grossLoss : null,
+    avgWin: wins > 0 ? grossWin / wins : null,
+    avgLoss: losses > 0 ? -grossLoss / losses : null,
+    maxDD,
+    liveNet,
+    quarantineNet,
+  };
+}
+
+// Pure (exported for tests): narrow closed trades to one forward-test row so
+// the history table can prove the aggregate. Direction accepts the broker's
+// SELL/BUY aliases; lane is derived from magic like summarizeMT4ForwardTest.
+export function filterMT4ClosedTrades(
+  trades: MT4ClosedTrade[],
+  filter: { symbol?: string; direction?: string; lane?: string },
+): MT4ClosedTrade[] {
+  const symbol = filter.symbol?.trim().toUpperCase();
+  const dir = filter.direction?.trim().toUpperCase();
+  const dirs = dir === "SHORT" ? ["SHORT", "SELL"] : dir === "LONG" ? ["LONG", "BUY"] : dir ? [dir] : null;
+  const lane = filter.lane === "quarantine" || filter.lane === "live" ? filter.lane : null;
+  return trades.filter((t) => {
+    if (symbol && t.symbol.toUpperCase() !== symbol) return false;
+    if (dirs && !dirs.includes(t.direction.toUpperCase())) return false;
+    if (lane) {
+      const tLane = t.quarantine || t.magic === 26032602 ? "quarantine" : "live";
+      if (tLane !== lane) return false;
+    }
+    return true;
+  });
+}
+
+export function summarizeMT4ForwardTest(trades: MT4ClosedTrade[], nowMs: number = Date.now()): MT4ForwardSummary {
+  const c7 = nowMs - 7 * MS_PER_DAY;
+  const c30 = nowMs - 30 * MS_PER_DAY;
+  const c90 = nowMs - 90 * MS_PER_DAY;
+  const withTs = trades
+    .map((t) => ({ t, ts: new Date(t.closeTime).getTime() }))
+    .filter((x) => Number.isFinite(x.ts));
+
+  const t7 = withTs.filter((x) => x.ts >= c7).map((x) => x.t);
+  const t30 = withTs.filter((x) => x.ts >= c30).map((x) => x.t);
+  const t90 = withTs.filter((x) => x.ts >= c90).map((x) => x.t);
+
+  const dayMap90 = new Map<string, number>();
+  for (const t of t90) {
+    const d = new Date(t.closeTime).toISOString().slice(0, 10);
+    dayMap90.set(d, (dayMap90.get(d) ?? 0) + t.net);
+  }
+  const byDay90d = [...dayMap90.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, net]) => ({ date, net }));
+
+  const groups = new Map<string, { symbol: string; direction: string; lane: "live" | "quarantine"; t30: MT4ClosedTrade[]; t90: MT4ClosedTrade[] }>();
+  const ensure = (t: MT4ClosedTrade) => {
+    const lane: "live" | "quarantine" = t.quarantine || t.magic === 26032602 ? "quarantine" : "live";
+    const key = `${t.symbol}:${t.direction}:${lane}`;
+    let g = groups.get(key);
+    if (!g) {
+      g = { symbol: t.symbol, direction: t.direction, lane, t30: [], t90: [] };
+      groups.set(key, g);
+    }
+    return g;
+  };
+  for (const t of t90) ensure(t).t90.push(t);
+  for (const t of t30) ensure(t).t30.push(t);
+
+  const byStrategy: MT4StrategyBreakdownRow[] = [...groups.entries()]
+    .map(([key, g]) => ({
+      key,
+      symbol: g.symbol,
+      direction: g.direction,
+      lane: g.lane,
+      stats30d: calcWindowStats(g.t30),
+      stats90d: calcWindowStats(g.t90),
+    }))
+    .sort((a, b) => b.stats30d.net - a.stats30d.net || b.stats90d.net - a.stats90d.net);
+
+  return {
+    w7d: calcWindowStats(t7),
+    w30d: calcWindowStats(t30),
+    w90d: calcWindowStats(t90),
+    allTime: calcWindowStats(withTs.map((x) => x.t)),
+    byDay90d,
+    byStrategy,
+  };
 }
 
 // ─── Server-side Order Decision Engine ─────────────────────────────────────
