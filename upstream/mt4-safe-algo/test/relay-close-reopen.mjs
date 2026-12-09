@@ -53,4 +53,24 @@ check("resend partitions CLOSE first", route.includes('a.action === "CLOSE" ? -1
 const ea = readFileSync(join(ROOT, "mt4/DeepCopy_Relay.mq4"), "utf8");
 check("EA digit-boundary guard present", ea.includes("longer ticket, not ours"));
 
+// 6. Exposure guard: the 2026-11-19 blow-up shape must not open
+const r6 = decide({ policy: { ...pol(), maxConcurrent: 0, equityStopPct: 0 }, nowMs: NOW,
+  masters: [{ ticket: 3001, symbol: "eurusd", type: "buy", lots: 0.03, seenAt: NOW - 4000 }],
+  journal: [], reported: [], closedTickets: [], balance: 2900, equity: 2900, specs: [] });
+check("unbounded policy (no leg cap, no equity stop) refuses opens", r6.opens.length === 0);
+
+// 7. closeOnly freezes opens but keeps mirror closes flowing
+const r7 = decide({ policy: { ...pol(), closeOnly: true }, nowMs: NOW,
+  masters: [{ ticket: 3002, symbol: "eurusd", type: "buy", lots: 0.03, seenAt: NOW - 4000 }],
+  journal: [openRow(3001, 5001)], reported: [live(5001, 3001)],
+  closedTickets: [], balance: 131, equity: 125, specs: [] });
+check("closeOnly: no new opens, master-gone leg still closed",
+  r7.opens.length === 0 && r7.closes.length === 1 && r7.closes[0].masterTicket === 3001);
+
+// 8. One guard is enough: leg cap alone (equity stop off) still opens
+const r8 = decide({ policy: { ...pol(), maxConcurrent: 8, equityStopPct: 0 }, nowMs: NOW,
+  masters: [{ ticket: 3003, symbol: "eurusd", type: "buy", lots: 0.03, seenAt: NOW - 4000 }],
+  journal: [], reported: [], closedTickets: [], balance: 2900, equity: 2900, specs: [] });
+check("leg cap alone is a valid guard", r8.opens.length === 1);
+
 process.exit(fail ? 1 : 0);

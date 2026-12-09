@@ -36,6 +36,7 @@ export interface RelayPolicy {
   ownSLpips: number; // 0 = off
   maxHoldHours: number; // 0 = off
   equityStopPct: number; // 0 = off; close-all, NEVER blocks new copies (operator directive)
+  closeOnly: boolean; // true = freeze new opens, keep closes/reconcile running
   mirrorMasterClose: boolean;
   maxSpreadPips: number; // passed to EA as last-mile guard (server can't see spread)
   slippage: number;
@@ -135,6 +136,7 @@ export function defaultPolicy(
     ownSLpips: 0, // off — mirror master close; equityStopPct remains the only safety net
     maxHoldHours: 0, // off — time stops destroy the grid edge (7d expiry turned +$25.8k into -$1.2k)
     equityStopPct: 5.0,
+    closeOnly: false,
     mirrorMasterClose: true,
     maxSpreadPips: 5.0,
     slippage: 5,
@@ -356,6 +358,10 @@ export function decide(input: EngineInput): EngineResult {
 
   // 4. New copies. Journal (any status) is authoritative: closed stays closed,
   //    pending-open stays pending — never re-emit (v1.09 Bug 4 fix).
+  //    A policy with no exposure guard at all (no leg cap, no equity stop) is
+  //    the exact shape that let follower 11646258 reach 94 legs / 3.62 lots on
+  //    2026-11-19 and get stopped out; refuse new opens until one is restored.
+  const unbounded = p.maxConcurrent <= 0 && p.equityStopPct <= 0;
   const known = new Set(journal.map((j) => j.masterTicket));
   for (const m of masters) {
     if (known.has(m.ticket) || closedSet.has(m.ticket)) continue;
@@ -366,6 +372,7 @@ export function decide(input: EngineInput): EngineResult {
     if (p.maxSignalAgeSec > 0 && nowMs - m.seenAt > p.maxSignalAgeSec * 1000) { res.stats.skippedStale++; continue; }
     const bl = p.symbolBlacklist.toLowerCase();
     if (bl && ("," + bl + ",").includes("," + m.symbol.toLowerCase() + ",")) continue;
+    if (p.closeOnly || unbounded) { res.stats.skippedCapacity++; continue; }
     const sym = (m.symbol + (p.symbolSuffix || "")).toUpperCase();
     if (p.onePerSymbol && openSymbols.has(sym)) { res.stats.skippedCapacity++; continue; }
     const projected = stillOpen.length + res.opens.length;
