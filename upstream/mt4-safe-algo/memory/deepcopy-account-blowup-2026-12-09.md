@@ -94,6 +94,35 @@ PUT allowlist. Freeze is now the clean form: `closeOnly: true` +
 `minMasterLots: 0.03` (band target), verified `PUT → 200`, relay sync 1 s,
 9 open, 0 pending.
 
+## 2026-12-09: new funded follower 898396 (live) — single-size band
+Old follower 11646258 stays frozen (`closeOnly: true`, 9 legs exit with the
+master). New account **898396** ($5,000, `DeepCopy_Relay` v2.02, same
+`mt4.nexvision.cc` base, plain symbols) is live with:
+`minMasterLots = maxMasterLots = 0.03` (single master size), flat `0.03`
+(mode 0, hardMax 0.03), `maxConcurrent: 40`, `onePerSymbol: false`,
+mirror-only exits, `equityStopPct: 0`, `maxSignalAgeSec: 900`, `dryRun: false`.
+
+Single-size comparison from the master statement (35,588 tickets), follower
+P&L scaled to 0.03 flat:
+
+| master size | n (3y) | net @0.03 | win% | maxDD | per trade | n (12m) | net 12m |
+|---|---|---|---|---|---|---|---|
+| 0.01 (excluded) | 29,164 | −$9,752 | 83 | $11,346 | −$0.33 | 9,826 | −$3,862 |
+| 0.02 | 1,769 | +$3,633 | 70 | $1,202 | +$2.05 | 669 | +$766 |
+| **0.03** | 873 | **+$3,331** | 77 | $758 | +$3.82 | 337 | +$1,044 |
+| 0.05 | 1,213 | +$2,347 | 78 | $2,218 | +$1.94 | 184 | +$1,109 |
+| 0.07 | 223 | +$1,380 | 44 | $209 | +$6.19 | 85 | +$384 |
+
+Chosen **0.03**: 2.4x the total profit of 0.07 and 3.9x the sample (1.2 vs 0.3
+trades/day → a read in ~3 weeks instead of ~3 months); DD is 15% of a $5k
+account. 0.07 wins per-trade ($6.19 vs $3.82) and DD ratio (6.6 vs 4.4) but is
+too slow to evaluate. Switch is one PUT: `minMasterLots/maxMasterLots = 0.07`.
+
+Caveat: per-ticket attribution inside a grid overstates the deep legs (they
+carry the basket), so the live A/B is the real test — record the balance at
+trial start/end, or join `relay_copies.masterTicket` to a fresh master
+statement for an exact attribution.
+
 ## Resume checklist (do NOT skip)
 Pre-migration the follower was a **flat-0.03, mirror-hold copy**: 100% of the
 2025-02 → 2026-07 statement is 0.03 lots, median hold **95.6 h**, median win
