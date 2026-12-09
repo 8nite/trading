@@ -18,7 +18,7 @@ const NUM_FIELDS = new Set([
   "maxConcurrent", "ownTPpips", "ownSLpips", "maxHoldHours", "equityStopPct",
   "maxSpreadPips", "slippage",
 ]);
-const BOOL_FIELDS = new Set(["enabled", "dryRun", "onePerSymbol", "mirrorMasterClose"]);
+const BOOL_FIELDS = new Set(["enabled", "dryRun", "onePerSymbol", "mirrorMasterClose", "closeOnly"]);
 const STR_FIELDS = new Set(["symbolSuffix", "symbolBlacklist"]);
 const SIZING_NUMS = new Set([
   "mode", "balanceForRatio", "lotsForRatio", "baseMasterLots", "hardMaxLots",
