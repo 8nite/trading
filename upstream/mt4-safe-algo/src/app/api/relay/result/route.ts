@@ -83,14 +83,20 @@ export async function POST(request: Request) {
         );
       } else {
         // No local ticket to adopt (fill failed: spread/requote/off-quotes,
-        // or an empty ok): drop the pending-open marker so the engine
-        // re-evaluates next sync (age filter may then skip it — correct,
-        // the entry went stale).
-        await journalCol.deleteOne({
-          followerAccountId: accountId,
-          masterTicket: cmd.masterTicket,
-          status: "pending-open",
-        });
+        // or an empty ok). Journal it closed instead of deleting the row:
+        // deleting let the engine re-emit the same leg every 5s for the whole
+        // age window (179 err=134 retries on 2026-11-19). "closed" is the
+        // authoritative never-re-copy status, so one failed fill = one attempt.
+        await journalCol.updateOne(
+          { followerAccountId: accountId, masterTicket: cmd.masterTicket },
+          {
+            $set: {
+              status: "closed",
+              closeReason: `open failed: ${String(r.error || "unknown").slice(0, 120)}`,
+              closedAt: now,
+            },
+          }
+        );
         await cmdCol.updateOne(
           { id: cmd.id },
           { $set: { status: "FAILED", result: { error: String(r.error || "unknown").slice(0, 200) } } }
