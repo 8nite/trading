@@ -85,6 +85,15 @@ every leg. The stop only makes sense on a funded account.
   `mt4-secrets` (API_SECRET + MONGODB_URI = `REPLACE_ME`) and `replicas: 1`
   while the live deployment runs 2 pods. Use `kubectl set image`.
 
+## 2026-12-09: deployed relay-20261209b (closeOnly live)
+Image `registry.nexvision.cc/8nite/mt4-safe-algo:relay-20261209b` rolled out
+2/2 pods via `kubectl set image` (never `kubectl apply -f k8s/deployment.yaml`
+— placeholder secret + `replicas: 1`). Brings live: failed-OPEN journaled as
+closed, the unbounded-policy guard, `closeOnly`, and `closeOnly` in the config
+PUT allowlist. Freeze is now the clean form: `closeOnly: true` +
+`minMasterLots: 0.03` (band target), verified `PUT → 200`, relay sync 1 s,
+9 open, 0 pending.
+
 ## Resume checklist (do NOT skip)
 Pre-migration the follower was a **flat-0.03, mirror-hold copy**: 100% of the
 2025-02 → 2026-07 statement is 0.03 lots, median hold **95.6 h**, median win
