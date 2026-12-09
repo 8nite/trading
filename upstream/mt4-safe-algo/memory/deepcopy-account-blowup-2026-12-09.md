@@ -64,6 +64,27 @@ book is already floating −$8, so it would liquidate immediately and — becaus
 journal `closed` is authoritative and never re-copied — permanently forfeit
 every leg. The stop only makes sense on a funded account.
 
+## 2026-12-09: secret key + entry/exit parity verified
+- The "PUT /api/relay/config 401 since 11-10" was **operator error, not a
+  secret mismatch**: `mt4-secrets/API_SECRET` authenticates against the running
+  pods (PUT with it → 400 `Need {accountId, patch}`, i.e. auth passed). Both
+  EAs already hold that key and both feeds are fresh (master 1 s, follower 5 s).
+  No rotation was needed for the rollout; rotate only as hygiene, and remember
+  the same key feeds **three** EAs: `DeepCopy_Relay`, `SignalUploader`,
+  `TradeSyncer` (`APIKey` input).
+- Entry/exit parity: `/api/signals` POST is a **full replace per account**
+  (deletes tickets absent from the incoming open list), so a master close
+  removes the leg and the relay emits CLOSE for the copy. Live check: all 9
+  open copies still had their master ticket in `signals` (orphans 0) and the
+  last closes read `mirror master closed #<ticket>`. Engine tests: same
+  symbol+direction, 0.03 lots; master gone → CLOSE; no close while the master
+  leg is open; no own TP/SL/hold.
+- Key retrieval (human, never through the agent):
+  `kubectl get secret mt4-secrets -n mt4 -o jsonpath='{.data.API_SECRET}' | base64 -d; echo`
+- **Never `kubectl apply -f k8s/deployment.yaml`**: it carries a placeholder
+  `mt4-secrets` (API_SECRET + MONGODB_URI = `REPLACE_ME`) and `replicas: 1`
+  while the live deployment runs 2 pods. Use `kubectl set image`.
+
 ## Resume checklist (do NOT skip)
 Pre-migration the follower was a **flat-0.03, mirror-hold copy**: 100% of the
 2025-02 → 2026-07 statement is 0.03 lots, median hold **95.6 h**, median win
