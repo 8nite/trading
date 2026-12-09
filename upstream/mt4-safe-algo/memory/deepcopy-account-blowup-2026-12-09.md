@@ -65,20 +65,35 @@ journal `closed` is authoritative and never re-copied — permanently forfeit
 every leg. The stop only makes sense on a funded account.
 
 ## Resume checklist (do NOT skip)
-Pre-migration the follower was a **per-leg scalper**: own TP 8p / SL 3p capped
-each leg, and its depth never exceeded 41 legs. Mirror-holding a 100-leg basket
-is a different (and unaffordable) strategy — that is what killed it.
+Pre-migration the follower was a **flat-0.03, mirror-hold copy**: 100% of the
+2025-02 → 2026-07 statement is 0.03 lots, median hold **95.6 h**, median win
+**+$10.74 (~36 pips)** — it held every leg until the master closed it. The
+8p/3p soft exits were a relay-era experiment (10-25 → 11-03), not the v1 model;
+the 11-03 switch to mirror-only was correct.
 1. Fund to **≥$2,000** (pre-migration balance $2,167; $131 cannot carry even
-   one 0.01 leg of a 100-leg basket).
+   one 0.03 leg — 0.03 lots is $3/pip ≈ 2.4% of equity per pip).
 2. `closeOnly: false`, `minMasterLots: 0.03`, `maxMasterLots: 0.07`.
-3. `maxConcurrent: 40` — the real exposure bound (pre-migration max depth 41).
-4. **`ownTPpips: 8`, `ownSLpips: 3`** — restore the pre-migration per-leg exits.
-5. **`equityStopPct: 0`** — do NOT re-enable the 5% aggregate stop at this
-   depth: 40 legs × 0.034 lots ≈ $13.6/pip, so 5% of $2,000 ($100) fires on a
-   ~7-pip basket wobble, liquidates everything and permanently forfeits every
-   leg (closed = never re-copied). Per-leg 3-pip stops bound the same risk at
-   ~$41 (2% of equity) without the hair trigger.
-6. Leave sizing mode 4 (self-scales down with balance).
+3. `maxConcurrent: 40` — pre-migration max depth was 41 legs (41 × 0.03 =
+   1.23 lots); this is the exposure bound that was missing on 11-19.
+4. `sizing.mode: 0`, `fixedLots: 0.03`, `hardMaxLots: 0.03` — flat 0.03.
+5. `ownTPpips/ownSLpips/maxHoldHours: 0` (mirror-master only).
+6. **`equityStopPct: 0`** — at 40 legs × 0.03 (~$12/pip) a 5% stop fires on a
+   ~8-pip wobble, liquidates everything and permanently forfeits every leg
+   (closed = never re-copied). The leg cap is the guard.
+7. Keep the `[0.03, 0.07]` band: the v1's 60s poll only ever caught long-lived
+   legs (median hold 4 days) — with the relay's 5s sync and no band, the 40-leg
+   cap fills with 0.01 starters (the losing side of the pyramid) and never
+   reaches the deep legs.
+
+## Currency pairs: 28/28, no gaps
+Pre-migration follower, relay-era journal and the master's open book all cover
+the **same 28 FX pairs** (audcad, audchf, audjpy, audnzd, audusd, cadchf,
+cadjpy, chfjpy, euraud, eurcad, eurchf, eurgbp, eurjpy, eurnzd, eurusd, gbpaud,
+gbpcad, gbpchf, gbpjpy, gbpnzd, gbpusd, nzdcad, nzdchf, nzdjpy, nzdusd, usdcad,
+usdchf, usdjpy). No missing pair, no extra pair, no symbol suffix needed
+(353 copies filled on the raw symbol). Relay mix is close to pre-migration;
+eurgbp/eurchf are under-weighted (1.1%/1.7% vs 3.1%/3.5%) and gbpusd
+over-weighted (5.7% vs 4.1%) — noise, not a config fault.
 
 ## Code fix (committed, NOT deployed)
 1. `src/app/api/relay/result/route.ts`: failed OPEN now journals the row
@@ -96,8 +111,10 @@ is a different (and unaffordable) strategy — that is what killed it.
 Rolling now could 401 every EA sync and stop copying entirely. Reconcile the EA
 input key on the terminal PC with the k8s secret BEFORE the next image push.
 
-## Live policy state (frozen)
-`minMasterLots: 99` (hack; swap to `closeOnly: true` + `minMasterLots: 0.03`
-after the next deploy), `maxConcurrent: 40`, `equityStopPct: 0`, mode-4 sizing,
-mirror-only exits. Verified via `GET /api/relay/status`: 9 open, 0 pending, EA
-heartbeat fresh, no new OPEN commands.
+## Live policy state (frozen, pre-Aug-2026 profile loaded)
+Flat `0.03` (mode 0, `fixedLots`/`hardMaxLots` 0.03), band `[0.03,0.07]`
+(live build frozen via `minMasterLots: 99` until the balance supports it),
+`maxConcurrent: 40`, mirror-only exits, `equityStopPct: 0`, `closeOnly: true`.
+Verified via `GET /api/relay/status`: 9 open, 0 pending, EA heartbeat fresh, no
+new OPEN commands. Resume = fund ≥$2,000, set `minMasterLots: 0.03` +
+`closeOnly: false`.
