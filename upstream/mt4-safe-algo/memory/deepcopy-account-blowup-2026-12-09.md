@@ -65,21 +65,39 @@ journal `closed` is authoritative and never re-copied — permanently forfeit
 every leg. The stop only makes sense on a funded account.
 
 ## Resume checklist (do NOT skip)
+Pre-migration the follower was a **per-leg scalper**: own TP 8p / SL 3p capped
+each leg, and its depth never exceeded 41 legs. Mirror-holding a 100-leg basket
+is a different (and unaffordable) strategy — that is what killed it.
 1. Fund to **≥$2,000** (pre-migration balance $2,167; $131 cannot carry even
    one 0.01 leg of a 100-leg basket).
-2. `minMasterLots: 0.03`, `maxMasterLots: 0.07` (keep — 2y master attribution:
-   0.03/0.05/0.07 legs are the profitable ones; 0.01 starters are −$3.25k).
-3. `maxConcurrent: 40` (pre-migration historical max depth was 41).
-4. `equityStopPct: 5`.
-5. Leave sizing mode 4 (self-scales down with balance) and mirror-only exits.
+2. `closeOnly: false`, `minMasterLots: 0.03`, `maxMasterLots: 0.07`.
+3. `maxConcurrent: 40` — the real exposure bound (pre-migration max depth 41).
+4. **`ownTPpips: 8`, `ownSLpips: 3`** — restore the pre-migration per-leg exits.
+5. **`equityStopPct: 0`** — do NOT re-enable the 5% aggregate stop at this
+   depth: 40 legs × 0.034 lots ≈ $13.6/pip, so 5% of $2,000 ($100) fires on a
+   ~7-pip basket wobble, liquidates everything and permanently forfeits every
+   leg (closed = never re-copied). Per-leg 3-pip stops bound the same risk at
+   ~$41 (2% of equity) without the hair trigger.
+6. Leave sizing mode 4 (self-scales down with balance).
 
 ## Code fix (committed, NOT deployed)
-`src/app/api/relay/result/route.ts`: failed OPEN now journals the row
-`status:"closed", closeReason:"open failed: <err>"` instead of deleting it, so
-one failed fill = one attempt. `tsc --noEmit` clean, `test/relay-close-reopen.mjs`
-7/7 green.
+1. `src/app/api/relay/result/route.ts`: failed OPEN now journals the row
+   `status:"closed", closeReason:"open failed: <err>"` instead of deleting it, so
+   one failed fill = one attempt.
+2. `src/lib/copyEngine.ts`: `decide()` refuses new opens when the policy has
+   **no exposure guard at all** (`maxConcurrent <= 0 && equityStopPct <= 0`) —
+   the exact 11-19 shape — and a new `closeOnly` flag freezes opens while
+   closes/reconcile keep running (replaces the `minMasterLots: 99` hack).
+
+`tsc --noEmit` clean, `test/relay-close-reopen.mjs` 10/10 green (3 new checks).
 
 **Deploy blocker**: a rollout re-reads `mt4-secrets/API_SECRET`, and
 `PUT /api/relay/config` has returned 401 since 2026-11-10 (EA key ≠ secret).
 Rolling now could 401 every EA sync and stop copying entirely. Reconcile the EA
 input key on the terminal PC with the k8s secret BEFORE the next image push.
+
+## Live policy state (frozen)
+`minMasterLots: 99` (hack; swap to `closeOnly: true` + `minMasterLots: 0.03`
+after the next deploy), `maxConcurrent: 40`, `equityStopPct: 0`, mode-4 sizing,
+mirror-only exits. Verified via `GET /api/relay/status`: 9 open, 0 pending, EA
+heartbeat fresh, no new OPEN commands.
