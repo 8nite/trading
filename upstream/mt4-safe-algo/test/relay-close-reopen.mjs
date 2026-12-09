@@ -73,4 +73,33 @@ const r8 = decide({ policy: { ...pol(), maxConcurrent: 8, equityStopPct: 0 }, no
   journal: [], reported: [], closedTickets: [], balance: 2900, equity: 2900, specs: [] });
 check("leg cap alone is a valid guard", r8.opens.length === 1);
 
+// 9-12. Entry/exit parity with the master (the live target policy)
+const target = () => ({ ...pol(), minMasterLots: 0.03, maxMasterLots: 0.07,
+  maxConcurrent: 40, ownTPpips: 0, ownSLpips: 0, maxHoldHours: 0,
+  equityStopPct: 0, closeOnly: false,
+  sizing: { ...pol().sizing, mode: 0, fixedLots: 0.03, hardMaxLots: 0.03 } });
+const m9 = { ticket: 4001, symbol: "nzdusd", type: "sell", lots: 0.05, seenAt: NOW - 4000 };
+const r9 = decide({ policy: target(), nowMs: NOW, masters: [m9], journal: [], reported: [],
+  closedTickets: [], balance: 2000, equity: 2000, specs: [] });
+check("entry parity: same symbol+direction, 0.03 lots",
+  r9.opens.length === 1 && r9.opens[0].symbol === "NZDUSD" && r9.opens[0].type === "sell" && r9.opens[0].lots === 0.03);
+
+const openCopy = { followerAccountId: 11646258, masterTicket: 4001, localTicket: 6001,
+  symbol: "NZDUSD", type: "sell", masterLots: 0.05, localLots: 0.03, status: "open" };
+const liveCopy = { ticket: 6001, symbol: "nzdusd", type: "sell", lots: 0.03, openPrice: 0.59,
+  openTime: NOW / 1000 - 7200, price: 0.585, profit: 150, swap: 0, commission: 0, comment: "DC4001" };
+const r10 = decide({ policy: target(), nowMs: NOW, masters: [], journal: [openCopy],
+  reported: [liveCopy], closedTickets: [], balance: 2000, equity: 2150, specs: [] });
+check("exit parity: master closed -> CLOSE emitted for the copy",
+  r10.closes.length === 1 && r10.closes[0].localTicket === 6001 && r10.opens.length === 0);
+
+const r11 = decide({ policy: target(), nowMs: NOW, masters: [m9], journal: [openCopy],
+  reported: [liveCopy], closedTickets: [], balance: 2000, equity: 2150, specs: [] });
+check("no exit while the master leg is still open", r11.closes.length === 0);
+
+const r12 = decide({ policy: target(), nowMs: NOW, masters: [m9], journal: [openCopy],
+  reported: [{ ...liveCopy, price: 0.55, profit: 400 }], closedTickets: [],
+  balance: 2000, equity: 2400, specs: [] });
+check("no own TP/SL exit (mirror-master only)", r12.closes.length === 0);
+
 process.exit(fail ? 1 : 0);
