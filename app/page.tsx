@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import { cachedMT4Health, cachedHSISummary, cachedStocksSummary, cachedFundOverview, cachedQuality, cachedExposure } from "@/lib/cache";
 import { cachedPolymarketSummary, cachedPolymarketLiveSummary, cachedPolymarketLivePnl } from "@/lib/cache";
-import { cachedSocialSummary } from "@/lib/cache";
+import { cachedSocialSummary, cachedNewsWire } from "@/lib/cache";
 import { isMongoConfigured } from "@/lib/mongo";
 import { getHealth } from "@/lib/health";
 import { getActionItems } from "@/lib/actions";
-import { getPnlRollup } from "@/lib/pnl";
+import { getPnlRollup, HKD_PER_USD } from "@/lib/pnl";
 import { socialStats } from "@/lib/social";
 import type { SourceQuality } from "@/lib/dataquality";
 import type { AssetClass } from "@/lib/exposure";
@@ -37,6 +37,12 @@ function fmtUsd(n: number | null | undefined): string {
   return `${sign}$${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
 }
 
+function fmtHkd(n: number | null | undefined): string {
+  if (n == null || !isFinite(n)) return "—";
+  const sign = n < 0 ? "-" : "";
+  return `${sign}HK$${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+}
+
 function fmtQty(n: number | null | undefined): string {
   if (n == null || !isFinite(n)) return "—";
   return n.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -48,7 +54,7 @@ const ASSET_LABEL: Record<AssetClass, string> = {
 };
 
 export default async function OverviewPage() {
-  const [mt4, hsi, stocks, fm, health, actions, pnl, quality, exposure, social, poly, polyLive] = await Promise.all([
+  const [mt4, hsi, stocks, fm, health, actions, pnl, quality, exposure, social, poly, polyLive, newsWire] = await Promise.all([
     cachedMT4Health().catch(() => null),
     cachedHSISummary().catch(() => null),
     cachedStocksSummary().catch(() => null),
@@ -61,7 +67,21 @@ export default async function OverviewPage() {
     isMongoConfigured() ? cachedSocialSummary().catch(() => null) : Promise.resolve(null),
     cachedPolymarketSummary().catch(() => null),
     cachedPolymarketLiveSummary().catch(() => null),
+    isMongoConfigured() ? cachedNewsWire().catch(() => []) : Promise.resolve([]),
   ]);
+
+  // Social spikes (top volume anomalies) for the overview strip — data the
+  // Social card only counts today.
+  const spikeTickers = (social?.tickers ?? [])
+    .filter((t) => t.spike)
+    .sort((a, b) => (b.svc ?? 0) - (a.svc ?? 0))
+    .slice(0, 10);
+
+  // Per-system "today" P&L = last byDay30d entry (already in the rollup).
+  const todayPnl = [pnl.mt4, pnl.hsi, pnl.fundManager, pnl.polymarket].map((s) => {
+    const last = s.available ? s.byDay30d[s.byDay30d.length - 1] : undefined;
+    return { system: s.system, date: last?.date ?? null, net: last?.net ?? null };
+  });
 
   const sstats = socialStats(social);
 
@@ -92,7 +112,7 @@ export default async function OverviewPage() {
             ["trade files (7d)", String(hsi.tradeFilesLast7d)],
             ["open positions", String(hsi.openPositions)],
             ["latest trade", hsi.latestTradeDate ?? "—"],
-            ["net PnL (7d)", hsi.netPnl7d != null ? fmtUsd(hsi.netPnl7d) : "—"],
+            ["net PnL (7d)", hsi.netPnl7d != null ? fmtHkd(hsi.netPnl7d) : "—"],
           ]
         : [["error", "unreachable"]],
     },
@@ -173,11 +193,12 @@ export default async function OverviewPage() {
 
   const sevColor: Record<string, string> = { critical: "down", warning: "warn", info: "muted" };
 
-  // Combined daily P&L series for the rollup sparkline
+  // Combined daily P&L series for the rollup sparkline (normalized to USD)
   const combinedByDay: Record<string, number> = {};
   for (const s of [pnl.mt4, pnl.hsi, pnl.fundManager, pnl.polymarket]) {
     if (!s.available) continue;
-    for (const d of s.byDay30d) combinedByDay[d.date] = (combinedByDay[d.date] ?? 0) + d.net;
+    const div = s === pnl.hsi ? HKD_PER_USD : 1;
+    for (const d of s.byDay30d) combinedByDay[d.date] = (combinedByDay[d.date] ?? 0) + d.net / div;
   }
   const combinedSeries = Object.entries(combinedByDay).sort((a, b) => a[0].localeCompare(b[0])).map(([, v]) => v);
 
@@ -185,10 +206,10 @@ export default async function OverviewPage() {
   const expOpenLegs = exposure?.openLegsTotal ?? 0;
   const expConcCount = exposure?.concentrationFlags.length ?? 0;
 
-  // Pie chart data: earnings (30d P&L per available system) + portfolio (asset classes)
+  // Pie chart data: earnings (30d P&L per available system, USD) + portfolio (asset classes)
   const pieEarnings = [pnl.mt4, pnl.hsi, pnl.fundManager, pnl.polymarket]
     .filter((s) => s.available && s.total30d != null && s.total30d !== 0)
-    .map((s) => ({ label: s.system, value: s.total30d! }));
+    .map((s) => ({ label: s.system, value: s === pnl.hsi ? s.total30d! / HKD_PER_USD : s.total30d! }));
   const expClasses = exposure?.systems.flatMap((sys) =>
     sys.available
       ? (Object.entries(sys.byAssetClass) as [AssetClass, { grossQty: number; netQty: number; count: number }][])
@@ -235,6 +256,22 @@ export default async function OverviewPage() {
       {/* Market at a Glance */}
       <MarketGlance />
 
+      {/* Social spikes strip — loudest volume anomalies right now */}
+      {spikeTickers.length > 0 && (
+        <div className="card mb-3 px-3 py-2 flex items-center gap-2 flex-wrap">
+          <span className="text-xs uppercase tracking-wider text-fg-2">Social spikes</span>
+          {spikeTickers.map((t) => (
+            <a key={t.symbol} href="/social" className="text-xs px-1.5 py-0.5 rounded border border-line-1 hover:border-line-2">
+              <b>{t.symbol}</b>{" "}
+              <span className={(t.polarity ?? 0) > 0 ? "up" : (t.polarity ?? 0) < 0 ? "down" : "muted"}>
+                {(t.polarity ?? 0) > 0 ? "▲" : (t.polarity ?? 0) < 0 ? "▼" : "●"} {t.svc != null ? t.svc.toFixed(1) : ""}
+              </span>
+              {t.crowd && <span className="text-warn"> crowd</span>}
+            </a>
+          ))}
+        </div>
+      )}
+
       {/* Portfolio Pulse — compact P&L + exposure summary */}
       <div className="card mb-3">
         <div className="px-3 py-2 border-b border-line-1 text-xs uppercase tracking-wider text-fg-2 flex justify-between">
@@ -244,25 +281,32 @@ export default async function OverviewPage() {
           </span>
         </div>
         <div className="p-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2">
-          {[pnl.mt4, pnl.hsi, pnl.fundManager, pnl.polymarket].map((s) => (
-            <div key={s.system} className="p-2 rounded border border-line-1">
-              <div className="text-xs text-fg-2 mb-0.5">{s.system}</div>
-              {s.available ? (
-                <>
-                  <div className="text-base font-mono">
-                    <span className={(s.total30d ?? 0) >= 0 ? "up" : "down"}>{fmtUsd(s.total30d)}</span>
-                    <span className="text-xs text-fg-2 ml-1">30d</span>
-                  </div>
-                  <div className="text-xs text-fg-2 mt-0.5">
-                    7d: <span className={(s.total7d ?? 0) >= 0 ? "up" : "down"}>{fmtUsd(s.total7d)}</span>
-                    {s.winRate30d != null && <> · WR {(s.winRate30d * 100).toFixed(0)}%</>}
-                  </div>
-                </>
-              ) : (
-                <div className="text-xs muted">{s.reason ?? "unavailable"}</div>
-              )}
-            </div>
-          ))}
+          {[pnl.mt4, pnl.hsi, pnl.fundManager, pnl.polymarket].map((s) => {
+            const fmt = s === pnl.hsi ? fmtHkd : fmtUsd;
+            return (
+              <div key={s.system} className="p-2 rounded border border-line-1">
+                <div className="text-xs text-fg-2 mb-0.5">{s.system}</div>
+                {s.available ? (
+                  <>
+                    <div className="text-base font-mono">
+                      <span className={(s.total30d ?? 0) >= 0 ? "up" : "down"}>{fmt(s.total30d)}</span>
+                      <span className="text-xs text-fg-2 ml-1">30d</span>
+                    </div>
+                    <div className="text-xs text-fg-2 mt-0.5">
+                      7d: <span className={(s.total7d ?? 0) >= 0 ? "up" : "down"}>{fmt(s.total7d)}</span>
+                      {s.winRate30d != null && <> · WR {(s.winRate30d * 100).toFixed(0)}%</>}
+                    </div>
+                    {(() => { const td = todayPnl.find((x) => x.system === s.system); return td?.net != null ? (
+                      <div className="text-xs text-fg-2 mt-0.5">
+                        today ({td.date?.slice(5)}): <span className={td.net >= 0 ? "up" : "down"}>{fmt(td.net)}</span>
+                      </div>) : null; })()}
+                  </>
+                ) : (
+                  <div className="text-xs muted">{s.reason ?? "unavailable"}</div>
+                )}
+              </div>
+            );
+          })}
           <div className="p-2 rounded border border-line-1">
             <div className="text-xs text-fg-2 mb-0.5">Combined</div>
             <div className="text-base font-mono">
@@ -280,6 +324,63 @@ export default async function OverviewPage() {
             <Sparkline data={combinedSeries} width={800} height={32} />
           </div>
         )}
+      </div>
+
+      {/* Open Book + News Wire — what's actually on, and what's moving */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-3">
+        <div className="card">
+          <div className="px-3 py-2 border-b border-line-1 text-xs uppercase tracking-wider text-fg-2 flex justify-between">
+            <span>Open Book ({exposure?.legs.length ?? 0})</span>
+            <span className="normal-case tracking-normal text-fg-2">every open leg, all systems</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="tight w-full">
+              <thead>
+                <tr className="text-xs text-fg-2">
+                  <th className="text-left py-1 px-2">System</th>
+                  <th className="text-left px-2">Symbol</th>
+                  <th className="text-right px-2">Dir</th>
+                  <th className="text-right px-2">Qty</th>
+                  <th className="text-right px-2">Notional</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(exposure?.legs ?? []).slice(0, 20).map((l, i) => (
+                  <tr key={i} className="border-t border-line-1">
+                    <td className="py-1 px-2 text-xs">{l.system}</td>
+                    <td className="px-2 text-xs font-medium">{l.symbol}</td>
+                    <td className={`text-right px-2 text-xs ${l.direction === "long" ? "up" : "down"}`}>{l.direction === "long" ? "LONG" : "SHORT"}</td>
+                    <td className="text-right num text-xs px-2">{fmtQty(l.qty)} {l.unit}</td>
+                    <td className="text-right num text-xs px-2">{l.notionalUsd != null ? fmtUsd(l.notionalUsd) : "—"}</td>
+                  </tr>
+                ))}
+                {(exposure?.legs.length ?? 0) === 0 && (
+                  <tr><td colSpan={5} className="px-2 py-2 text-xs muted">flat — no open legs</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="card">
+          <div className="px-3 py-2 border-b border-line-1 text-xs uppercase tracking-wider text-fg-2 flex justify-between">
+            <span>News Wire</span>
+            <a href="/news" className="normal-case tracking-normal text-fg-2 hover:text-fg-0">all news →</a>
+          </div>
+          <div className="p-2 space-y-1.5">
+            {newsWire.map((n) => (
+              <div key={n._id} className="flex items-baseline gap-2">
+                <span className="text-xs muted shrink-0">{n.published_at ? n.published_at.slice(5, 16).replace("T", " ") : "—"}</span>
+                {n.ticker && <span className="text-xs px-1.5 py-0.5 rounded border border-line-1 shrink-0">{n.ticker}</span>}
+                {n.url ? (
+                  <a href={n.url} target="_blank" rel="noreferrer" className="text-xs hover:text-fg-0 line-clamp-2">{n.title}</a>
+                ) : (
+                  <span className="text-xs line-clamp-2">{n.title}</span>
+                )}
+              </div>
+            ))}
+            {newsWire.length === 0 && <div className="text-xs muted">no recent articles</div>}
+          </div>
+        </div>
       </div>
 
       {/* Earnings & Portfolio — AntV Infographic donut */}

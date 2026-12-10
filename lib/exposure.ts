@@ -52,6 +52,8 @@ export type ClusterExposure = {
 };
 
 export type ExposureReport = {
+  /** every open leg across systems (overview Open Book) */
+  legs: Leg[];
   systems: SystemExposure[];
   /** top concentrated symbols across all systems, by gross native qty */
   topSymbols: ClusterExposure[];
@@ -248,6 +250,9 @@ export async function getExposure(): Promise<ExposureReport> {
   const concentrationFlags: ExposureReport["concentrationFlags"] = [];
   for (const sys of systems) {
     if (!sys.available || sys.grossQty <= 0) continue;
+    // ponytail: <3 legs — the sole/largest leg is trivially >25% (1 contract
+    // = 100%); flagging it is noise, not concentration risk.
+    if (sys.openCount < 3) continue;
     for (const l of allLegs.filter((x) => x.system === sys.system)) {
       const pct = l.qty / sys.grossQty;
       if (pct > CONC_THRESHOLD_PCT) {
@@ -266,6 +271,7 @@ export async function getExposure(): Promise<ExposureReport> {
   });
 
   return {
+    legs: allLegs,
     systems,
     topSymbols,
     concentrationFlags: deduped,

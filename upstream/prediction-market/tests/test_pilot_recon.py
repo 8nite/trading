@@ -37,6 +37,15 @@ def _repo(tmp_path):
     return qfn, now
 
 
+def test_should_clear_halt_only_recon_set():
+    mod = _load()
+    assert mod.should_clear_halt("pilot-recon mismatch: no shadow twin ...")
+    assert not mod.should_clear_halt("R1 equity floor breached: ...")
+    assert not mod.should_clear_halt("manual kill by operator")
+    assert not mod.should_clear_halt(None)
+    assert not mod.should_clear_halt("")
+
+
 def test_old_fill_without_twin_skipped(tmp_path):
     mod = _load()
     qfn, now = _repo(tmp_path)

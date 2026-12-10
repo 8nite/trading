@@ -50,6 +50,12 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // API callers get JSON 401, not the login HTML page (a redirect-follow
+  // turns a JSON-expecting client into a silent parse failure).
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
   // Redirect to login page
   const loginUrl = new URL("/login", req.url);
   return NextResponse.redirect(loginUrl);

@@ -4,7 +4,7 @@
 // Fallback: plain memo when React.cache is unavailable (e.g. called from route handler).
 
 import { cache } from "react";
-import { getMT4Health, getMT4Signals, getMT4Positions } from "./mt4";
+import { getMT4Health, getMT4Signals, getMT4Positions, getMT4DecisionInsights } from "./mt4";
 import { getHSISummary, getHSITrades } from "./hsi";
 import { getStocksSummary } from "./stocks";
 import { getFundOverview, getNewsScoreSummary, getEquityCurve, getNews, isMongoConfigured, getFundPositions, getSameDayRoundTrips } from "./mongo";
@@ -19,6 +19,7 @@ import { getFmMiroFishRuns, getFmMiroFishStatus } from "./fm-mirofish";
 export const cachedMT4Health = cache(() => getMT4Health());
 export const cachedMT4Signals = cache((limit: number, status?: string, symbol?: string) => getMT4Signals({ limit, status, symbol }));
 export const cachedMT4Positions = cache(() => getMT4Positions());
+export const cachedMT4DecisionInsights = cache(() => getMT4DecisionInsights());
 export const cachedHSISummary = cache(() => getHSISummary());
 export const cachedHSITrades = cache((days: number, limit: number) => getHSITrades({ days, limit }));
 export const cachedStocksSummary = cache(() => getStocksSummary());
@@ -26,6 +27,7 @@ export const cachedFundOverview = cache(() => getFundOverview());
 export const cachedNewsScoreSummary = cache(() => getNewsScoreSummary());
 export const cachedEquityCurve = cache((days?: number) => getEquityCurve(days));
 export const cachedNewsLatest = cache(() => isMongoConfigured() ? getNews({ limit: 1 }) : Promise.resolve([]));
+export const cachedNewsWire = cache(() => isMongoConfigured() ? getNews({ limit: 5 }) : Promise.resolve([]));
 export const cachedFundPositions = cache(() => isMongoConfigured() ? getFundPositions() : Promise.resolve([]));
 export const cachedQuality = cache(() => getQuality());
 export const cachedExposure = cache(() => getExposure());

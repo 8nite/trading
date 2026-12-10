@@ -676,7 +676,10 @@ export async function getActionItems(health?: HealthReport): Promise<ActionItem[
     const st = socialTrades.value;
     if (st.asOf) {
       const ageHours = (Date.now() - new Date(st.asOf).getTime()) / 3_600_000;
-      if (ageHours > 2) {
+      // Disarmed dry-run (since 2026-11-14): overnight/weekend age is expected;
+      // only a >24h-old state means its (state-only) push is actually failing.
+      const dryrun = (st as any).dryrun === true;
+      if (!dryrun && ageHours > 2) {
         items.push({
           id: "social-trades-stale",
           severity: ageHours > 6 ? "warning" : "info",
@@ -684,6 +687,16 @@ export async function getActionItems(health?: HealthReport): Promise<ActionItem[
           category: "stale",
           title: `Social trade state ${Math.round(ageHours)}h old — push from social-signals.py may be failing`,
           detail: `Last push at ${st.asOf.slice(0, 19).replace("T", " ")}. Check cron/env: scripts/social-signals.py → DASHBOARD_URL + INGEST_API_KEY.`,
+          href: "/social",
+        });
+      } else if (dryrun && ageHours > 24) {
+        items.push({
+          id: "social-trades-stale",
+          severity: "info",
+          system: "Social Signals",
+          category: "stale",
+          title: `Social signals dry-run state ${Math.round(ageHours)}h old — state push may be failing`,
+          detail: `Engine is disarmed (dry-run); only the state push matters. Last push at ${st.asOf.slice(0, 19).replace("T", " ")}. Check INGEST_API_KEY in the social-signals.py cron line.`,
           href: "/social",
         });
       }

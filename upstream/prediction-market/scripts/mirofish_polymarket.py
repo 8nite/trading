@@ -37,7 +37,7 @@ MIROFISH_URL = os.environ.get(
     "PM_MIROFISH_MIROFISH_URL", "http://127.0.0.1:5001").rstrip("/")
 STATE_DIR = Path(os.environ.get(
     "PM_MIROFISH_STATE_DIR", str(ROOT / ".mirofish-polymarket")))
-DEADLINE_SECONDS = 1200
+DEADLINE_SECONDS = 1800  # ponytail: match MT4 producer; 1200s slots timed out
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _FALSE = {"0", "", "false", "no", "off"}
 

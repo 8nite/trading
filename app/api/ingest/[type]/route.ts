@@ -397,6 +397,8 @@ export async function POST(req: Request, { params }: { params: { type: string } 
             // copy too (was dropped — documented friction in social-gates-v3).
             as_of: body.as_of ?? null,
             dryrun: body.dryrun !== false,
+            // was dropped here — buildPublishFailureItem reads it from state
+            publish_failures: body.publish_failures ?? 0,
             trades,
             readings,
             pushedAt: now,
@@ -542,10 +544,10 @@ export async function POST(req: Request, { params }: { params: { type: string } 
       const slots = Object.fromEntries(
         Object.entries(rawSlots)
           .filter(([system, slot]) =>
-            ["fund-manager", "hsi", "polymarket"].includes(system)
+            ["fund-manager", "hsi", "polymarket", "mt4"].includes(system)
             && slot && typeof slot === "object"
             && typeof (slot as any).state === "string")
-          .slice(0, 3)
+          .slice(0, 4)
           .map(([system, slot]) => [system, {
             state: String((slot as any).state).slice(0, 40),
             session: (slot as any).session == null ? null : String((slot as any).session).slice(0, 40),
@@ -633,6 +635,42 @@ export async function POST(req: Request, { params }: { params: { type: string } 
         await db.collection("fm_mirofish_outcomes").bulkWrite(ops, { ordered: false });
       }
       return NextResponse.json({ ok: true, outcomes: ops.length });
+    }
+
+    if (type === "mt4-mirofish") {
+      if (body.schema_version !== "mt4-mirofish/v1" || !body.run_id || !body.forecasts || typeof body.forecasts !== "object") {
+        return NextResponse.json({ error: "invalid mt4-mirofish payload" }, { status: 400 });
+      }
+      const runId = String(body.run_id).slice(0, 80);
+      await db.collection("mt4_mirofish_runs").updateOne(
+        { _id: runId as any },
+        { $set: { _id: runId, ...body, pushedAt: now } },
+        { upsert: true },
+      );
+      await db.collection("mt4_mirofish").updateOne(
+        { _id: "latest" as any },
+        { $set: { _id: "latest", ...body, pushedAt: now } },
+        { upsert: true },
+      );
+      return NextResponse.json({ ok: true, run_id: runId });
+    }
+
+    if (type === "mt4-context") {
+      await db.collection("mt4_context").updateOne(
+        { _id: "latest" as any },
+        {
+          $set: {
+            _id: "latest",
+            news: body.news ?? {},
+            benchmarks: body.benchmarks ?? {},
+            mirofish_run_id: body.mirofish?.run_id ?? null,
+            updatedAt: body.updated_at ?? now.toISOString(),
+            pushedAt: now,
+          },
+        },
+        { upsert: true },
+      );
+      return NextResponse.json({ ok: true });
     }
 
     if (type === "regulatory-shadow") {

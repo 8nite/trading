@@ -117,6 +117,16 @@ def missing_shadow_twins(query_fn, fills, now_s: float,
     return missing
 
 
+def should_clear_halt(reason) -> bool:
+    """GREEN recon clears only a halt recon itself set.
+
+    Operator / R1-equity-floor halts stay until a human clears them;
+    a stale "pilot-recon mismatch" halt (e.g. pre-v4.58 twin false-positives,
+    since fixed) otherwise blocks live sends forever even though every
+    later recon is GREEN."""
+    return bool(reason) and str(reason).startswith("pilot-recon mismatch")
+
+
 def telegram(text: str) -> None:
     token = os.environ.get("ENGINE_TELEGRAM_BOT_TOKEN", "")
     chat = os.environ.get("ENGINE_TELEGRAM_CHAT_ID", "")
@@ -382,6 +392,11 @@ def main() -> int:
         repo.set_halt(reason)
         telegram("HALT " + reason)
         return fail("MISMATCH -> halt set: " + " | ".join(problems), 2)
+    halt = repo.get_halt()
+    if halt and should_clear_halt(halt.get("reason")):
+        repo.clear_halt()
+        print(f"cleared stale recon halt: {str(halt.get('reason'))[:120]}",
+              flush=True)
     digest = (f"pilot recon GREEN: {len(fills)} live fills, "
               f"pUSD {pusd_now:.2f}, spent {spent:.2f} vs "
               f"tape {tape_total:.2f}")

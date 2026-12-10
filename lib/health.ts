@@ -59,6 +59,17 @@ function haltedLive(reason: string | null | undefined): boolean {
   return !!reason && reason !== "halt unreadable";
 }
 
+// Social collector (pull_social.py) runs US hours only (Mon–Fri ~08–22 ET);
+// overnight an 8–15h-old snapshot is expected, not a warn.
+function inSocialWindow(now = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", weekday: "short", hour: "numeric", hour12: false,
+  }).formatToParts(now);
+  const wd = parts.find((p) => p.type === "weekday")?.value ?? "";
+  const hr = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wd) && hr >= 8 && hr < 22;
+}
+
 export async function getHealth(): Promise<HealthReport> {
   const now = Date.now();
   if (_healthCache && now - _healthCacheAt < HEALTH_TTL_MS) {
@@ -254,12 +265,13 @@ async function computeHealth(): Promise<HealthReport> {
     const v = social.value;
     const age = ageHours(v.asOf);
     const spikeCount = (v.tickers ?? []).filter((t) => t.spike).length;
+    const collectorDue = age != null && age > 36 ? true : inSocialWindow() && age != null && age > 2;
     sources.push({
       id: "social",
       label: "Social Sentiment",
       href: "/social",
-      status: age == null ? "stale" : age > 6 ? "warn" : "ok",
-      reason: age == null ? "no snapshot — run scripts/pull-social.py" : age > 6 ? `snapshot ${Math.round(age)}h old` : undefined,
+      status: age == null ? "stale" : collectorDue ? "warn" : "ok",
+      reason: age == null ? "no snapshot — run scripts/pull-social.py" : collectorDue ? `snapshot ${Math.round(age)}h old` : undefined,
       ageHours: age,
       detail: { tickers: (v.tickers ?? []).length, spikes: spikeCount },
     });
