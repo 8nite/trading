@@ -1,6 +1,6 @@
 ---
 title: Fund manager health check 2026-12-01
-date_modified: 2026-12-03
+date_modified: 2026-12-10
 tags: [fund-manager, health, fix, test-isolation, calibration]
 status: active
 related: [[lessons/2026-11-24-test-fixture-journal-leak]], [[lessons/2026-11-26-test-env-isolation-repair]], [[lessons/2026-09-15-llm-debate-veto]], [[signal-calibration-2026-08-21]]
@@ -25,5 +25,7 @@ Deliberately NOT changed:
 Verified: `env_guard OK`, imports OK, `risk._paper_mode()==orders._paper_mode()==True`, full suite 990 passed / 1 failed (scratch-mongo 27118 refused, env-gated, not assertion), SQLite fresh 2026-12-03, journal fresh 2026-12-02.
 
 Recheck 2026-12-08: suite 990 passed / 0 failed / 4 skipped after test-only fix (`test_val_state_005` now `pytest.skip`s when scratch mongo unreachable instead of failing). Journal 158 rows (119 resolved / 39 pending, 0 TESTCAL, stub holds); pending 12-02..12-07 within 5-day horizon, resolves on tonight's run — normal, not stuck. Calibration still uncalibrated (109 labels <200) — correct. Flags: `FM_DECISION_JOURNAL=on`, `FM_RISK_DEBATE=on`, `CALIBRATION_MODE` off, `FM_MIROFISH_TILT_ENABLED=1`. `k8s/` fully git-ignored (machine-local); `secret.yml` holds live creds, stays untracked.
+
+Recheck 2026-12-10: prior 7 files were uncommitted (fixes live in worktree only) — committed as b8c24d6. Health holds: `env_guard OK`, imports OK, `risk._paper_mode()==orders._paper_mode()==True` (SQLite fresh 2026-12-10, 182MB), veto `llm_provider_fallback→blocked_data` intact, 0 bare-excepts, targeted suites 133 passed (journal+safety) + 70 passed (candidate/risk/close) + 1 new parity guard. New: `tests/test_paper_mode_parity.py` pins risk/orders parity across 4 URL/flag combos (prevents live/paper split regression). `config/` empty is expected (no code refs). Calibration still uncalibrated — correct per policy.
 
 Related: [[lessons/2026-11-24-test-fixture-journal-leak]] (TESTCAL root cause + stub), [[lessons/2026-11-26-test-env-isolation-repair]] (env-gated failures), [[lessons/2026-09-15-llm-debate-veto]] (veto SPOF), [[signal-calibration-2026-08-21]] (stay uncalibrated <200 labels).
