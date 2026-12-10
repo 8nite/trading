@@ -973,3 +973,31 @@ Auto-pilot rules (ALL enforced in code, fail-closed):
     vs floor 45 **+$190**. Live flags untouched. Full note:
     [[taker-price-floor-v4.59-2026-12-01]]. R2 unchanged (thin edge, no
     resume); watch the 45-60c band 3-7d and revert if negative.
+  - 2026-12-08: HEALTH CHECK + TWO FIXES (agent, no questions asked).
+    Paper −$1,138/5d (−$228/d); Gate-1 6.44d (green ~Dec-08 20:30Z).
+    (1) Band attribution (2,833 settled TAKER BUYs 12-06→08): 45–49c
+    +1.91c/share (keep floor), 50–54c −1.07c (keep, re-check), 55–60c
+    −9.40c/share @50.1% win (6.5σ miscalibration) — staged
+    `ENGINE_TAKER_MAX_PRICE_CENTS=54` in machine-local
+    `k8s/polymarket.yaml` (knob existed, no code change); NOT applied
+    (kubectl blocked from agent env) — operator one-liner + anchor log;
+    recommend apply now per v4.59 precedent (R2 evidence > clock).
+    Live-side 60c cap untouched (Gate-4, operator review).
+    (2) Predictor model `deepseek-v4-flash-free` retired (945 fails,
+    advisor artifact expired 3.6d, overlay safely standing down) → bumped
+    to `deepseek-v4.1-flash-free`, smoke-tested, 690/690 suite green.
+    Watch: model_ms ~630–775ms (inside bars), db-locked (writer alive),
+    null marks (transient). Full note:
+    `memory/health-check-2026-12-08.md`. Live still halted, do NOT resume.
+  - 2026-12-10: HEALTH CHECK (agent, no questions asked). Gate-1 GREEN:
+    8.44d unbroken (anchor 2026-12-01T20:30Z, 0 restarts, latency
+    ~167/447ms). Paper −$280/2d (~−$140/d). Band re-score (2,228 TAKER
+    BUYs 12-08→10): 55–60c leak GONE (50.1%→57.5% win, −9.4c→−0.1c),
+    50–54c now best (+5.8c), 45–49c thin green (+0.85c). REVERSED the
+    staged ceiling 54 → 60 (local manifest only, = code default; file
+    matches prod, no clock impact) — applying it now would reset Gate-1
+    for ~$2/d on a stale signal. Predictor `Model unavailable` class
+    gone, now quota-limited (engine unaffected). Proxy direct :8888
+    still DROP, :8889 tunnel healthy (permanent fix needs human/AWS).
+    Full note: `memory/health-check-2026-12-10.md`. Live still halted,
+    do NOT resume.

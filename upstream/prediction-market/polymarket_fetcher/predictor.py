@@ -1,7 +1,7 @@
 """
 3-agent debate predictor for Polymarket markets.
 Bull vs Bear → Judge synthesizes final probability using opencode CLI.
-Uses deepseek-v4-flash-free via opencode's internal routing (free tier).
+Uses deepseek-v4.1-flash-free via opencode's internal routing (free tier).
 """
 import json
 import logging
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .models import Market
 
-MODEL = "opencode/deepseek-v4-flash-free"
+MODEL = "opencode/deepseek-v4.1-flash-free"
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +205,7 @@ def predict_market(market: Market) -> dict:
         "reasoning": reasoning,
         "key_factors": key_factors if isinstance(key_factors, list) else [],
         "predicted_at": datetime.now(timezone.utc).isoformat(),
-        "model": "deepseek-v4-flash-free",
+        "model": "deepseek-v4.1-flash-free",
     }
     result.update(analyze_odds(prob_yes, confidence, market.yes_price))
     return result
