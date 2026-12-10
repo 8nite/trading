@@ -24,12 +24,20 @@ load_dotenv(override=True)
 
 log = get_logger(__name__)
 
+def _safe_int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        log.warning(f"Invalid {name} value; using default {default}")
+        return default
+
+
 SQLITE_PATH = os.getenv("SQLITE_PATH")
-TOP_N = int(os.getenv("TOP_CANDIDATES", "50"))
+TOP_N = _safe_int_env("TOP_CANDIDATES", 50)
 
 # Deterministic audit lane: every Nth eligible candidate (by hash) is
 # flagged for deep review, capped at N per batch. No ranking change.
-AUDIT_LANE_N = int(os.getenv("CANDIDATE_AUDIT_LANE_N", "5"))
+AUDIT_LANE_N = _safe_int_env("CANDIDATE_AUDIT_LANE_N", 5)
 # Comma-separated regex pre-filter on symbol/sector (Phil pre-filter pattern)
 EXCLUDE_TITLE_PATTERNS = tuple(
     p.strip() for p in os.getenv("EXCLUDE_TITLE_PATTERNS", "").split(",")
@@ -49,39 +57,55 @@ DEAD_TICKER_BLOCKLIST = frozenset({
 
 def load_top_candidates(sqlite_path: str, top_n: int) -> list[dict]:
     """Pull top N stocks by score from Stock Analyst SQLite."""
-    conn = sqlite3.connect(sqlite_path)
-    rows = conn.execute(
-        """
-        SELECT data FROM documents
-        WHERE type = 'analysis'
-          AND json_extract(data, '$.score') IS NOT NULL
-        ORDER BY json_extract(data, '$.score') DESC
-        LIMIT ?
-        """,
-        (top_n,),
-    ).fetchall()
-    conn.close()
-    return [json.loads(r[0]) for r in rows]
+    out: list[dict] = []
+    with sqlite3.connect(sqlite_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT data FROM documents
+            WHERE type = 'analysis'
+              AND json_extract(data, '$.score') IS NOT NULL
+            ORDER BY json_extract(data, '$.score') DESC
+            LIMIT ?
+            """,
+            (top_n,),
+        ).fetchall()
+    for r in rows:
+        try:
+            out.append(json.loads(r[0]))
+        except (json.JSONDecodeError, TypeError) as e:
+            log.warning(f"Skipping corrupt candidate doc: {e}")
+    return out
 
 
 def load_fundamentals(sqlite_path: str, tickers: list[str]) -> dict[str, dict]:
     """Load fundamentals for given tickers."""
-    conn = sqlite3.connect(sqlite_path)
-    placeholders = ",".join("?" * len(tickers))
-    rows = conn.execute(
-        f"""
-        SELECT json_extract(data, '$.symbol'), data FROM documents
-        WHERE type = 'fundamentals'
-          AND json_extract(data, '$.symbol') IN ({placeholders})
-        """,
-        tickers,
-    ).fetchall()
-    conn.close()
-    return {r[0]: json.loads(r[1]) for r in rows}
+    if not tickers:
+        return {}
+    out: dict[str, dict] = {}
+    with sqlite3.connect(sqlite_path) as conn:
+        placeholders = ",".join("?" * len(tickers))
+        rows = conn.execute(
+            f"""
+            SELECT json_extract(data, '$.symbol'), data FROM documents
+            WHERE type = 'fundamentals'
+              AND json_extract(data, '$.symbol') IN ({placeholders})
+            """,
+            tickers,
+        ).fetchall()
+    for sym, data in rows:
+        try:
+            out[sym] = json.loads(data)
+        except (json.JSONDecodeError, TypeError) as e:
+            log.warning(f"Skipping corrupt fundamentals doc for {sym}: {e}")
+    return out
 
 
 def normalize_fundamental_score(score: float, min_score: float = -5, max_score: float = 50) -> float:
     """Normalize Stock Analyst score to -1.0 to +1.0 range."""
+    try:
+        score = float(score)
+    except (TypeError, ValueError):
+        return 0.0
     clamped = max(min_score, min(max_score, score))
     return round((clamped - min_score) / (max_score - min_score) * 2 - 1, 4)
 
@@ -100,7 +124,7 @@ def run():
 
     log.info(f"Loaded {len(candidates)} candidates from SQLite")
 
-    tickers = [c["symbol"] for c in candidates]
+    tickers = [c.get("symbol") for c in candidates if isinstance(c, dict) and c.get("symbol")]
     fundamentals = load_fundamentals(SQLITE_PATH, tickers)
     log.info(f"Loaded fundamentals for {len(fundamentals)}/{len(tickers)} tickers")
 
@@ -115,7 +139,7 @@ def run():
     skipped_preferred = 0
     batch_id = uuid.uuid4().hex
 
-    audit_n = max(0, int(os.getenv("CANDIDATE_AUDIT_LANE_N", str(AUDIT_LANE_N))))
+    audit_n = max(0, _safe_int_env("CANDIDATE_AUDIT_LANE_N", AUDIT_LANE_N))
     excl_raw = os.getenv("EXCLUDE_TITLE_PATTERNS", ",".join(EXCLUDE_TITLE_PATTERNS))
     excl_res = []
     for pat in (p.strip() for p in excl_raw.split(",") if p.strip()):
@@ -125,7 +149,11 @@ def run():
             log.warning(f"  ignoring invalid EXCLUDE_TITLE_PATTERNS regex: {pat}")
 
     for c in candidates:
-        ticker = c["symbol"]
+        if not isinstance(c, dict):
+            continue
+        ticker = c.get("symbol")
+        if not ticker:
+            continue
         if excl_res and any(rx.search(ticker) or rx.search(str(c.get("sector", "")))
                             for rx in excl_res):
             log.debug(f"  {ticker} skipped — excluded by title pattern")
@@ -142,7 +170,12 @@ def run():
             skipped_preferred += 1
             continue
         raw_score = c.get("score", 0)
-        notes = json.loads(c.get("notes", "{}")) if isinstance(c.get("notes"), str) else {}
+        try:
+            notes = json.loads(c.get("notes", "{}")) if isinstance(c.get("notes"), str) else {}
+        except (json.JSONDecodeError, TypeError):
+            notes = {}
+        if not isinstance(notes, dict):
+            notes = {}
         fund_data = fundamentals.get(ticker, {})
 
         returns = notes.get("returns", {})

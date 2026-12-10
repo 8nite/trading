@@ -27,7 +27,7 @@ from execution.day_trade_guard import assert_not_day_trade, get_position_open_da
 log = get_logger(__name__)
 
 
-def close_position(ticker: str, force: bool = False, reason: str = "manual_close") -> int:
+def close_position(ticker: str, force: bool = False, reason: str = "manual_close", dry_run: bool = False) -> int:
     ticker = ticker.upper()
     if ticker not in _fm_tracked_symbols():
         print(f"Error: {ticker} is not tracked as an FM position")
@@ -61,6 +61,9 @@ def close_position(ticker: str, force: bool = False, reason: str = "manual_close
             return 1
 
     # Cancel open orders locking shares (e.g. existing bracket legs)
+    if dry_run:
+        print(f"DRY-RUN: would cancel open orders + SELL {qty} {ticker} @ ~${current_price:.2f} ({reason})")
+        return 0
     try:
         open_orders = client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN, symbols=[ticker]))
         for o in open_orders:
@@ -134,9 +137,10 @@ def main():
     parser.add_argument("ticker", help="Stock ticker to close (e.g. AAPL)")
     parser.add_argument("--force", action="store_true", help="Force exit overriding T+1 day trade guard")
     parser.add_argument("--reason", default="manual_close", help="Reason for closing position")
+    parser.add_argument("--dry-run", action="store_true", help="Print what would happen without submitting orders")
     args = parser.parse_args()
 
-    sys.exit(close_position(args.ticker, force=args.force, reason=args.reason))
+    sys.exit(close_position(args.ticker, force=args.force, reason=args.reason, dry_run=args.dry_run))
 
 
 if __name__ == "__main__":

@@ -1,13 +1,13 @@
 ---
 title: Memory Index
-date_modified: 2026-11-26
+date_modified: 2026-12-03
 tags: [index, memory]
 status: active
 ---
 
 # Memory Index (algo-trading)
 
-Topic notes (durable). Graph: `graphify-out/graph.json` (39 nodes, 84 links, stamped 2026-11-26).
+Topic notes (durable). Graph: `graphify-out/graph.json` (145 nodes, 241 links, stamped 2026-12-03).
 
 ## Architecture (2026-08-21)
 
@@ -37,3 +37,4 @@ Topic notes (durable). Graph: `graphify-out/graph.json` (39 nodes, 84 links, sta
 
 - [[lessons/2026-11-24-test-fixture-journal-leak]] — tests wrote 423 TESTCAL rows to live journal; stub `append_pending_entry`
 - [[lessons/2026-11-26-test-env-isolation-repair]] — 8 env-dependent failures fixed test-only (override=False reload window, quote-strip, dynamic paths, stub trace_line); 946 passed / 0 failed
+- [[lessons/2026-12-01-fund-health-fix]] — risk paper/live URL mirror, candidates ETL hardening, close_position --dry-run, bare-except cleanup; veto mapped to blocked_data, TESTCAL 0 (stub holds)

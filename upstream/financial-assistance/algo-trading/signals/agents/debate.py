@@ -1195,8 +1195,8 @@ def _llm_debate(ticker: str, signal: dict, provider: str = "opencode",
         if "llm_provider_fallback" not in flags:
             flags.append("llm_provider_fallback")
         result.risk_flags = flags
-    except Exception:
-        pass
+    except Exception as e:
+        log.debug(f"risk-flag tagging skipped: {e}")
     return result
 
 

@@ -55,13 +55,24 @@ HOLD_DAYS_TARGET = 30  # Monthly hold minimum for volatility suitability check
 
 _trading_client: TradingClient | None = None
 
+def _paper_mode() -> bool:
+    # ponytail: mirrors execution.orders._paper_mode; base URL wins so risk
+    # reads match the order path (never paper keys against live).
+    base = (os.getenv("ALPACA_BASE_URL") or "").lower()
+    if "paper" in base:
+        return True
+    if "live" in base or "api.alpaca.markets" in base:
+        return False
+    return os.getenv("ALPACA_PAPER", "true").lower() == "true"
+
+
 def get_trading_client() -> TradingClient:
     global _trading_client
     if _trading_client is None:
         _trading_client = TradingClient(
             api_key=os.getenv("ALPACA_API_KEY"),
             secret_key=os.getenv("ALPACA_SECRET_KEY"),
-            paper=True,
+            paper=_paper_mode(),
         )
     return _trading_client
 

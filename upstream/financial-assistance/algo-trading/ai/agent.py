@@ -274,7 +274,7 @@ class TradingAgent:
                         try:
                             result_preview = json.loads(result)
                             yield {"type": "tool_result", "name": tool_name, "result": result_preview}
-                        except:
+                        except Exception:
                             yield {"type": "tool_result", "name": tool_name, "result": result[:200]}
 
                     messages.append({
