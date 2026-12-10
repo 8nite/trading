@@ -158,9 +158,12 @@ async function getPolymarketPnl(): Promise<SystemPnl> {
     const s = await cachedPolymarketSummary();
     // Day-over-day equity delta (same convention as Fund Manager). Paper P&L
     // can jump on fresh deposits, so a >50% single-day equity jump vs deposit
-    // is treated as a deposit step, not trading P&L.
+    // is treated as a deposit step, not trading P&L. Prefer the daily series:
+    // the raw curve's newest-20k cap spans <1d, so day-over-day on it read a
+    // silent $0 for every window.
+    const series = s.equityDaily?.length ? s.equityDaily : s.equity;
     const lastPerDay = new Map<string, number>();
-    for (const p of s.equity) {
+    for (const p of series) {
       if (!Number.isFinite(p.ts) || !Number.isFinite(p.equity)) continue;
       lastPerDay.set(new Date(p.ts * 1000).toISOString().slice(0, 10), p.equity);
     }

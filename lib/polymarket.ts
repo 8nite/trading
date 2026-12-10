@@ -833,6 +833,49 @@ export function summarizePaperTrades(
   };
 }
 
+// ─── Paper window P&L (7d / 30d) ──────────────────────────────────────
+// Same basis as the overview rollup (lib/pnl.ts getPolymarketPnl): last
+// equity point per UTC day, day-over-day delta, single-day jumps >50% of
+// everything ever deposited read as deposit steps and are excluded. The
+// fills-1000/tape-500 paper-trade rows above are a truncated subset, so
+// they must never be summed into a 30d figure. Null when the equity series
+// has <2 distinct days (no delta is computable — never show a fake $0), and
+// null for a window the series does not span (e.g. 30d while retention has
+// only preserved ~2 weeks of daily lasts — a partial sum mislabeled "30d").
+export type PaperWindowPnl = { pnl7d: number | null; pnl30d: number | null };
+
+export function paperWindowPnl(
+  equity: { ts: number; equity: number }[],
+  deposited: number,
+  nowMs: number = Date.now(),
+): PaperWindowPnl {
+  const pts = (Array.isArray(equity) ? equity : [])
+    .filter((p) => Number.isFinite(Number(p?.ts)) && Number(p.ts) > 0 && Number.isFinite(Number(p.equity)))
+    .sort((a, b) => Number(a.ts) - Number(b.ts));
+  const lastPerDay = new Map<string, number>();
+  for (const p of pts) lastPerDay.set(new Date(Number(p.ts) * 1000).toISOString().slice(0, 10), Number(p.equity));
+  if (lastPerDay.size < 2) return { pnl7d: null, pnl30d: null };
+  const dep = Number(deposited) > 0 ? Number(deposited) : null;
+  let pnl7d = 0, pnl30d = 0, prev: number | null = null;
+  for (const date of [...lastPerDay.keys()].sort()) {
+    const eq = lastPerDay.get(date)!;
+    if (prev != null) {
+      const delta = eq - prev;
+      const t = new Date(date + "T12:00:00").getTime(); // noon anchor, as in pnl.ts buildSystem
+      if (!(dep != null && Math.abs(delta) > dep * 0.5)) {
+        if (t >= nowMs - 30 * 86400000) pnl30d += delta;
+        if (t >= nowMs - 7 * 86400000) pnl7d += delta;
+      }
+    }
+    prev = eq;
+  }
+  const spanSec = Number(pts[pts.length - 1].ts) - Number(pts[0].ts);
+  return {
+    pnl7d: spanSec >= 6 * 86400 ? pnl7d : null,
+    pnl30d: spanSec >= 29 * 86400 ? pnl30d : null,
+  };
+}
+
 export type PolymarketPaperTrades = {
   available: boolean;
   reason?: string;
@@ -920,6 +963,11 @@ export type PolymarketSummary = {
   latencyMs: { median_ms: number; p95_ms: number } | null;
   positions: PolymarketPosition[];
   equity: { ts: number; equity: number }[];
+  /** Last point per UTC day, trailing 32d (engine ?daily=1) — the only series
+   *  spanning 7d/30d; the raw curve's newest-20k cap covers <1d at the
+   *  append rate. Pre-daily engines ignore the param and return the raw
+   *  curve here, which paperWindowPnl reads as <2 distinct days → null. */
+  equityDaily: { ts: number; equity: number }[];
   marketsTracked: number | null;
   fetchedAt: string;
 };
@@ -1026,10 +1074,11 @@ async function fetchSummary(): Promise<PolymarketSummary> {
   // /api/engine/summary is the light oversight snapshot (scalars + counts).
   // Never poll /api/engine/state here: it deep-copies the unbounded window
   // history + fills ledger and exceeds timeouts on long-lived processes.
-  const [summary, positions, equity, status] = await Promise.all([
+  const [summary, positions, equity, equityDaily, status] = await Promise.all([
     call<any>("/api/engine/summary"),
     call<PolymarketPosition[]>("/api/engine/positions").catch(() => []),
     call<{ ts: number; equity: number }[]>("/api/engine/equity?limit=20000").catch(() => []),
+    call<{ ts: number; equity: number }[]>("/api/engine/equity?daily=1&days=32").catch(() => []),
     call<any>("/api/status").catch(() => null),
   ]);
   const broker = summary?.broker ?? {};
@@ -1056,6 +1105,7 @@ async function fetchSummary(): Promise<PolymarketSummary> {
     latencyMs: summary?.latency ?? null,
     positions: Array.isArray(positions) ? positions : [],
     equity: Array.isArray(equity) ? equity : [],
+    equityDaily: Array.isArray(equityDaily) ? equityDaily : [],
     marketsTracked: status?.total_markets_in_db ?? null,
     fetchedAt: new Date().toISOString(),
   };

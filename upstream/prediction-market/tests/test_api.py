@@ -411,6 +411,27 @@ def test_equity_curve_newest_window_with_limit(clean_engine, api_mod):
     assert resp.status_code == 400
 
 
+def test_equity_daily_last_point_per_day(clean_engine, api_mod):
+    repo = EngineRepository(str(clean_engine))
+    now = time.time()
+    repo.append_equity(now - 3 * 86400 - 3600, 8000.0)   # earlier same day → superseded below
+    repo.append_equity(now - 3 * 86400 + 3600, 8100.0)   # last point of day-3 (unless day boundary crossed)
+    repo.append_equity(now - 86400, 8150.0)
+    repo.append_equity(now, 8200.0)
+    repo.append_equity(now - 40 * 86400, 7000.0)          # outside the trailing window
+    client = api_mod.app.test_client()
+    resp = client.get("/api/engine/equity?daily=1&days=32")
+    assert resp.status_code == 200
+    pts = json.loads(resp.data)
+    assert pts[-1]["equity"] == 8200.0                    # newest day's last point ships
+    assert all(p["equity"] != 7000.0 for p in pts)        # 40d-old point excluded
+    days = {time.strftime("%Y-%m-%d", time.gmtime(p["ts"])) for p in pts}
+    assert len(days) == len(pts)                          # exactly one point per UTC day
+    assert [p["ts"] for p in pts] == sorted(p["ts"] for p in pts)
+    assert client.get("/api/engine/equity?daily=1&days=abc").status_code == 400
+    assert client.get("/api/engine/equity?daily=1&days=999").status_code == 400
+
+
 def test_engine_summary_light_shape_without_runtime(clean_engine, api_mod):
     """GET /api/engine/summary: scalars + counts, no runtime required."""
     from engine.state import get_state

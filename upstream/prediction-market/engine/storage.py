@@ -1148,6 +1148,24 @@ class EngineRepository:
         return [{"ts": float(r["ts"]), "equity": float(r["equity"])}
                 for r in reversed(rows)]
 
+    def equity_daily(self, days: int = 32,
+                     now: Optional[float] = None) -> List[Dict[str, float]]:
+        # Last sample per UTC day over the trailing `days` days, ascending.
+        # Day-over-day consumers (dashboard 7d/30d P&L) cannot use the raw
+        # curve: at ~1 append/sec the newest-100k cap spans only ~3d, so no
+        # week-old baseline ever reaches the wire. One row per day keeps the
+        # payload tiny regardless of append rate.
+        now = float(now if now is not None else time.time())
+        days = max(1, int(days))
+        rows = self.query(
+            "SELECT ts, equity FROM engine_equity "
+            "WHERE ts IN (SELECT MAX(ts) FROM engine_equity "
+            "WHERE ts >= ? GROUP BY date(ts, 'unixepoch')) "
+            "ORDER BY ts ASC",
+            (now - days * 86400.0,))
+        return [{"ts": float(r["ts"]), "equity": float(r["equity"])}
+                for r in rows]
+
     def tape_rows(self, limit: int = 200) -> List[Dict[str, Any]]:
         rows = self.query(
             "SELECT * FROM engine_tape ORDER BY id DESC LIMIT ?",
@@ -1649,8 +1667,11 @@ class EngineRepository:
         """Delete old engine_equity and non-SETTLE/WARN engine_tape rows.
 
         Preserves all financial ledger tables (fills, orders, positions, cash,
-        live/mirror fills) and all SETTLE/WARN tape audit rows. Bounded per
-        call so SQLite locks stay short.
+        live/mirror fills) and all SETTLE/WARN tape audit rows. Equity keeps
+        the last sample of every UTC day indefinitely (one row/day — the
+        dashboard's 7d/30d P&L needs week-old baselines the raw curve's
+        newest-window cap can never ship); intraday samples past the cutoff
+        are deleted. Bounded per call so SQLite locks stay short.
         """
         if not self._owns_db_now():
             return {"equity_deleted": 0, "tape_deleted": 0}
@@ -1666,8 +1687,11 @@ class EngineRepository:
                 con.execute("BEGIN IMMEDIATE")
                 c1 = con.execute(
                     "DELETE FROM engine_equity WHERE rowid IN ("
-                    "SELECT rowid FROM engine_equity WHERE ts < ? LIMIT ?)",
-                    (cutoff, lim))
+                    "SELECT rowid FROM engine_equity WHERE ts < ? "
+                    "AND ts NOT IN (SELECT MAX(ts) FROM engine_equity "
+                    "WHERE ts < ? GROUP BY date(ts, 'unixepoch')) "
+                    "LIMIT ?)",
+                    (cutoff, cutoff, lim))
                 eq_del = int(c1.rowcount or 0)
                 c2 = con.execute(
                     "DELETE FROM engine_tape WHERE id IN ("

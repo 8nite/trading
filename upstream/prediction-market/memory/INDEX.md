@@ -3,7 +3,7 @@ title: Prediction Market — Memory Index
 date_modified: 2026-12-10
 tags: [index, polymarket, paper-trading, engine]
 status: active
-related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10]
+related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10, equity-daily-retention-2026-12-10]
 ---
 
 # Prediction Market — Memory Index
@@ -54,6 +54,10 @@ Live at https://polymarket.nexvision.cc (k8s ns `trading`, svc `polymarket`).
   no `/reset` endpoint by design — restart-recovery from SQLite is contract).
 - `engine_equity` grows ~1 row/sec while running; range queries must select
   the **newest** window (`ORDER BY ts DESC`), never oldest-first LIMIT.
+  Raw-curve caps span only ~3d even at limit=100k — long-window consumers
+  use `?daily=1&days=N` (v4.61+); retention prune preserves the last sample
+  per UTC day indefinitely (v4.62+), intraday >14d still deleted. See
+  [[equity-daily-retention-2026-12-10]].
 - `EngineState` mirrors are section-locked; `broker_snapshot()` deep-copies
   the fills ledger — polling paths use `broker_scalars()` + `/api/engine/summary`.
 - `health()` stays cheap (counts + tiny snapshots); never build the full

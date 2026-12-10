@@ -281,7 +281,8 @@ def test_prune_historical_telemetry_preserves_financial_and_settle_rows(tmp_path
     old = now - 20 * 86400
     recent = now - 2 * 86400
 
-    repo.append_equity(old, 100.0)
+    repo.append_equity(old - 3600, 90.0)    # intraday sample, same UTC day as `old`
+    repo.append_equity(old, 100.0)          # last sample of its day → preserved indefinitely
     repo.append_equity(recent, 200.0)
     tape = TapeLog(shared=False)
     tape.append({"ts": old, "kind": "QUOTE", "symbol": "BTC-5m", "text": "old quote"})
@@ -291,10 +292,10 @@ def test_prune_historical_telemetry_preserves_financial_and_settle_rows(tmp_path
     repo.mirror_tape(tape)
 
     res = repo.prune_historical_telemetry(keep_days=14.0, batch_limit=1000)
-    assert res["equity_deleted"] == 1
+    assert res["equity_deleted"] == 1   # only the intraday old-day sample; the day-last survives
     assert res["tape_deleted"] == 1
-    eq_rows = repo.query("SELECT ts FROM engine_equity")
-    assert len(eq_rows) == 1 and eq_rows[0]["ts"] == pytest.approx(recent)
+    eq_rows = repo.query("SELECT ts FROM engine_equity ORDER BY ts")
+    assert [r["ts"] for r in eq_rows] == pytest.approx([old, recent])
     tape_kinds = [r["kind"] for r in repo.query("SELECT kind FROM engine_tape ORDER BY id")]
     assert tape_kinds == ["SETTLE", "WARN", "FILL"]
 

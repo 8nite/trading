@@ -739,7 +739,24 @@ def get_engine_fills():
 
 @app.route('/api/engine/equity', methods=['GET'])
 def get_engine_equity():
-    """Full equity curve, oldest-first, capped by ?limit=."""
+    """Full equity curve, oldest-first, capped by ?limit=.
+
+    ?daily=1&days=N returns the last sample per UTC day over the trailing
+    N days instead (dashboard 7d/30d P&L; the raw curve's newest-window cap
+    spans only ~3d at the append rate, so week-old baselines never ship).
+    """
+    if request.args.get("daily") in ("1", "true"):
+        try:
+            days = int(request.args.get("days") or 32)
+        except (TypeError, ValueError):
+            return jsonify({"error": "invalid days"}), 400
+        if days < 1 or days > 366:
+            return jsonify({"error": "invalid days"}), 400
+        try:
+            return jsonify(_repo().equity_daily(days=days))
+        except Exception as e:          # noqa: BLE001 — degraded DB read
+            logging.warning("equity daily read failed: %s", e)
+            return jsonify([])
     limit, err = _parse_limit("limit", default=20000, maximum=100000)
     if err is not None:
         return err

@@ -190,6 +190,61 @@ describe("buildPaperTrades (pure aggregation)", () => {
   });
 });
 
+describe("paperWindowPnl (7d/30d from paper equity, mirroring lib/pnl.ts)", () => {
+  const DAY = 86400;
+  const noon = (isoDate: string) => Date.parse(`${isoDate}T12:00:00Z`) / 1000;
+  const NOW = noon("2026-12-10");
+
+  function dailySeries(daysAgoStart: number, step: number, startEquity = 1000) {
+    // One point per day at noon UTC, `daysAgoStart` days before 2026-12-10, +step/day.
+    const start = noon("2026-12-10") - daysAgoStart * DAY;
+    return Array.from({ length: daysAgoStart + 1 }, (_, i) => ({ ts: start + i * DAY, equity: startEquity + i * step }));
+  }
+
+  it("sums day-over-day deltas: 7d is the recent slice of 30d", async () => {
+    const mod = await import("@/lib/polymarket");
+    // 41 noon points (Oct 31 → Dec 10), +$10/day. The pnl.ts convention anchors
+    // each day at noon vs now-7d/now-30d inclusive, so at exactly noon the
+    // windows hold 8 / 31 daily deltas.
+    const w = mod.paperWindowPnl(dailySeries(40, 10), 10000, NOW * 1000);
+    expect(w.pnl7d).toBeCloseTo(80, 6);
+    expect(w.pnl30d).toBeCloseTo(310, 6);
+  });
+
+  it("excludes deposit steps (>50% of deposited in one day), counts the next day from the new level", async () => {
+    const mod = await import("@/lib/polymarket");
+    const flat = Array.from({ length: 8 }, (_, i) => ({ ts: noon("2026-12-01") + i * DAY, equity: 1000 }));
+    const pts = [
+      ...flat,
+      { ts: noon("2026-12-09"), equity: 1700 }, // +700 deposit step vs deposited=1000 → excluded
+      { ts: noon("2026-12-10"), equity: 1710 }, // +10 trading → counted
+    ];
+    const w = mod.paperWindowPnl(pts, 1000, NOW * 1000);
+    expect(w.pnl7d).toBeCloseTo(10, 6);
+    expect(w.pnl30d).toBeNull(); // 9d span does not cover a 30d window — never a partial sum
+  });
+
+  it("returns null (never a fake $0) when fewer than 2 distinct days are computable", async () => {
+    const mod = await import("@/lib/polymarket");
+    expect(mod.paperWindowPnl([], 1000, NOW * 1000)).toEqual({ pnl7d: null, pnl30d: null });
+    expect(mod.paperWindowPnl([{ ts: noon("2026-12-10"), equity: 1000 }, { ts: noon("2026-12-10") + 3600, equity: 1005 }], 1000, NOW * 1000)).toEqual({ pnl7d: null, pnl30d: null });
+  });
+
+  it("tolerates unsorted points and uses the last point of each day", async () => {
+    const mod = await import("@/lib/polymarket");
+    const pts = [
+      { ts: noon("2026-12-10"), equity: 1030 },
+      { ts: noon("2026-12-01"), equity: 1000 },
+      { ts: noon("2026-12-08"), equity: 1000 },
+      { ts: noon("2026-12-10") - 3600, equity: 9999 }, // same day, earlier → must not win
+      { ts: noon("2026-12-09"), equity: 1010 },
+    ];
+    const w = mod.paperWindowPnl(pts, 10000, NOW * 1000);
+    expect(w.pnl7d).toBeCloseTo(30, 6);
+    expect(w.pnl30d).toBeNull(); // span <29d
+  });
+});
+
 describe("getPolymarketPaperTrades (fetch wiring, all mocked)", () => {
   beforeEach(() => {
     vi.resetModules();

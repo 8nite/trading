@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { POLYMARKET_TERMINAL_URL, classifyFill, splitPaperTrades, positionUnrealized, summarizePaperTrades, isStaleOpen, getPolymarketAdvisorStatus } from "@/lib/polymarket";
+import { POLYMARKET_TERMINAL_URL, classifyFill, splitPaperTrades, positionUnrealized, summarizePaperTrades, paperWindowPnl, isStaleOpen, getPolymarketAdvisorStatus } from "@/lib/polymarket";
 import { downsample } from "@/lib/equity";
 import { EquityCurve } from "@/components/EquityCurve";
 import { cachedPolymarketSummary, cachedPolymarketLiveSummary, cachedPolymarketLivePnl, cachedPolymarketMirrorSummary, cachedPolymarketPaperTrades } from "@/lib/cache";
@@ -376,6 +376,7 @@ export default async function PolymarketPage() {
   const nAccepted = n("accepted"), nManual = n("manual");
   const nRejDepth = n("rejected-depth"), nRejOther = n("rejected-other");
   const nKill = n("failed-kill"), nFailOther = n("failed-other");
+  const winPnl = paper ? paperWindowPnl(paper.equityDaily?.length ? paper.equityDaily : paper.equity, paper.broker.deposited) : { pnl7d: null, pnl30d: null };
 
   return (
     <div>
@@ -575,22 +576,27 @@ export default async function PolymarketPage() {
           <span>Paper simulation <span className="text-fg-2 normal-case tracking-normal">· simulated, not real</span></span>
           {paper && <span className="normal-case tracking-normal text-fg-2">equity {fmtUsd(paper.broker.equity)}</span>}
         </div>
-        <div className="p-2 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2">
+        <div className="p-2 grid grid-cols-2 md:grid-cols-4 gap-2">
           {(paper
             ? ([
                 ["equity", fmtUsd(paper.broker.equity)],
                 ["realized P&L", fmtUsd(paper.broker.realized_pnl)],
+                ["7d P&L", fmtUsd(winPnl.pnl7d), winPnl.pnl7d == null ? "" : winPnl.pnl7d >= 0 ? "up" : "down"],
+                ["30d P&L", fmtUsd(winPnl.pnl30d), winPnl.pnl30d == null ? "" : winPnl.pnl30d >= 0 ? "up" : "down"],
                 ["open positions", String(paper.positions.length)],
                 ["active windows", String(paper.activeWindows)],
                 ["gross exposure", fmtUsd(paper.grossExposureUsd)],
                 ["latency med/p95", paper.latencyMs ? `${Math.round(paper.latencyMs.median_ms)} / ${Math.round(paper.latencyMs.p95_ms)} ms` : "—"],
-              ] as [string, string][])
-            : [["error", "unreachable"] as [string, string]]).map(([k, v]) => (
+              ] as [string, string, string?][])
+            : [["error", "unreachable"] as [string, string, string?]]).map(([k, v, cls]) => (
             <div key={k} className="p-2 rounded border border-line-1">
               <div className="text-xs text-fg-2 mb-0.5">{k}</div>
-              <div className="text-base font-mono">{v}</div>
+              <div className={`text-base font-mono ${cls ?? ""}`}>{v}</div>
             </div>
           ))}
+        </div>
+        <div className="px-3 pb-2 text-xs muted">
+          7d/30d P&amp;L = day-over-day paper equity change (same basis as the overview rollup; deposit steps excluded) — includes unrealized marks, so it can differ from broker realized P&amp;L (all-time ledger).
         </div>
         <Suspense fallback={<div className="px-3 py-2 text-xs muted">Loading paper trades…</div>}>
           <PaperTables brokerRealized={paper?.broker.realized_pnl ?? null} />
