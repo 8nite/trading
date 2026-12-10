@@ -837,8 +837,8 @@ def attribute_pnl_by_sleeve() -> dict[str, dict[str, float]]:
             bucket["unrealized_pnl"] += float(p.unrealized_pl)
             bucket["market_value"] += float(p.market_value)
             bucket["n_positions"] += 1
-        except Exception:
-            pass
+        except Exception as e:
+            log.debug(f"sleeve attribution skip position: {e}")
 
     # Realized P&L from closed orders (FIFO) — pull last 60d
     try:
@@ -856,8 +856,8 @@ def attribute_pnl_by_sleeve() -> dict[str, dict[str, float]]:
                 # basis lookup from risk/hedge. For now, leave at 0 — the
                 # attribution is more useful for live positions.
                 pass
-    except Exception:
-        pass
+    except Exception as e:
+        log.debug(f"sleeve closed-order fetch skipped: {e}")
 
     # Persist
     try:

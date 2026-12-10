@@ -260,7 +260,12 @@ def check_vix(vix_score: float | None = None) -> tuple[bool, str]:
 
 
 def check_existing_position(ticker: str) -> tuple[bool, str]:
-    """Don't add to an already open position."""
+    """Don't add to an already open position.
+
+    Alpaca raises when no position exists (404 / "position does not exist"),
+    so not-found means OK. Any other broker error is unknown state —
+    fail closed (block) rather than assuming no position and double-entering.
+    """
     client = get_trading_client()
     try:
         pos = client.get_open_position(ticker)
@@ -268,8 +273,21 @@ def check_existing_position(ticker: str) -> tuple[bool, str]:
             msg = f"already_have_position: {ticker} qty={pos.qty} market_value=${float(pos.market_value):,.2f}"
             log.warning(f"Risk check FAIL — {msg}")
             return False, msg
-    except Exception:
-        pass
+    except Exception as e:
+        try:
+            from execution.core_sleeve import _is_broker_not_found
+            if _is_broker_not_found(e):
+                log.debug(f"existing_position PASS — no open position for {ticker} (definitive 404)")
+                return True, "ok"
+        except Exception:
+            pass
+        msg_lower = str(e).lower()
+        if any(s in msg_lower for s in ("not found", "no position", "position does not exist", "not exist", "404")):
+            log.debug(f"existing_position PASS — no open position for {ticker} ({type(e).__name__})")
+            return True, "ok"
+        msg = f"broker_state_unknown: {ticker} position lookup failed ({type(e).__name__})"
+        log.warning(f"Risk check FAIL — {msg}")
+        return False, msg
     log.debug(f"existing_position PASS — no open position for {ticker}")
     return True, "ok"
 
@@ -624,8 +642,8 @@ def log_portfolio_snapshot(source: str = "daily"):
                 snapshot["macro_regime"] = regime_doc.get("regime", "UNKNOWN")
                 snapshot["macro_score"] = regime_doc.get("score", 0.0)
                 snapshot["macro_recession_risk"] = regime_doc.get("recession_risk", 0.0)
-        except Exception:
-            pass  # Regime capture is best-effort
+        except Exception as e:
+            log.debug(f"regime capture skipped: {e}")
 
         POSITION_EQUITY_LOG.append(snapshot)
 
@@ -639,8 +657,8 @@ def log_portfolio_snapshot(source: str = "daily"):
             col.insert_one(snapshot)
             # TTL index: auto-delete after 400 days
             col.create_index("timestamp", expireAfterSeconds=34560000, background=True)
-        except Exception:
-            pass
+        except Exception as e:
+            log.debug(f"risk snapshot persist skipped: {e}")
 
         log.debug(
             f"Risk snapshot logged: equity=${account['equity']:,.2f} "

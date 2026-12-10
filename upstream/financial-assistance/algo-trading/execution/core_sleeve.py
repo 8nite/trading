@@ -446,8 +446,8 @@ def _resolve_tiered(env_var: str, version_attr: str, default: float):
             return float(getattr(v, version_attr))
     except CoreConfigError:
         raise
-    except Exception:
-        pass  # MongoDB unavailable → default tier
+    except Exception as e:
+        log.debug(f"core version lookup skipped, using default tier: {e}")  # MongoDB unavailable → default tier
     return float(default)
 
 
