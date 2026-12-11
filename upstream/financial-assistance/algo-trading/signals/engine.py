@@ -68,6 +68,23 @@ FM_DECISION_JOURNAL = os.getenv("FM_DECISION_JOURNAL", "off").lower() in ("1", "
 # Rollback: FM_RISK_DEBATE=off (or unset).
 FM_RISK_DEBATE_FLAG = os.getenv("FM_RISK_DEBATE", "off").lower() in ("1", "true", "yes", "on")
 
+# ─── LLM decision gate (mode B; DEFAULT gate per operator 2026-12-11) ───
+# gate: LLM verdict decides — HOLD->BUY promotion allowed — but hard screens
+# (liquidity, news abstain, social/thesis blocks, cooldowns, entry caps) and
+# execution sizing/circuit breakers stay deterministic. Any LLM failure
+# (provider down, timeout, invalid output) falls back to the legacy score
+# decision for that candidate.
+# shadow: verdict logged only, legacy decides. off: legacy score gate decides,
+# LLM debate vetoes BUYs only (pre-gate behavior). Rollback: FM_LLM_DECISION=off|shadow.
+FM_LLM_DECISION = os.getenv("FM_LLM_DECISION", "gate").lower()
+if FM_LLM_DECISION == "shadow":
+    pass
+elif FM_LLM_DECISION in ("off", "0", "false", "no"):
+    FM_LLM_DECISION = "off"
+else:
+    FM_LLM_DECISION = "gate"  # gate/on/1/true/typo -> mode B default
+FM_LLM_MIN_CONF = float(os.getenv("FM_LLM_MIN_CONF", os.getenv("DEBATE_MIN_CONF", "0.65")))
+
 # Thesis-tracker sell overlay (AI Berkshire port, 2026-06-27).
 # When the thesis-review cron writes a SELL/TRIM signal for a ticker, the
 # engine reads it and blocks new BUYs for that ticker until the file is
@@ -133,6 +150,39 @@ def buy_threshold(risk_on: bool = False) -> float:
 
 def signal_side(final_score: float) -> str:
     return "buy" if final_score > 0 else "sell"
+
+
+def map_llm_decision(consensus, avg_confidence, held=False, min_conf=None):
+    """Map an LLM debate consensus to a trade decision. Pure; HOLD = no trade.
+
+    Clamps (deterministic, cannot be overridden by the model): sells only on
+    held names (long-only book), buys never re-buy a held name, and
+    low-confidence verdicts abstain. Returns (decision, attribution dict).
+    """
+    consensus = str(consensus or "").upper()
+    try:
+        conf = float(avg_confidence or 0.0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    if not math.isfinite(conf):
+        conf = 0.0
+    conf = max(0.0, min(1.0, conf))
+    bar = FM_LLM_MIN_CONF if min_conf is None else float(min_conf)
+    base = {"consensus": consensus or "UNKNOWN", "avg_confidence": round(conf, 4),
+            "min_confidence": bar, "held": bool(held)}
+    if consensus in ("BUY", "STRONG_BUY"):
+        if conf < bar:
+            return "HOLD", {**base, "reason": "llm_low_confidence"}
+        if held:
+            return "HOLD", {**base, "reason": "holding_no_rebuy"}
+        return consensus, {**base, "reason": "llm_buy"}
+    if consensus in ("SELL", "STRONG_SELL"):
+        if conf < bar:
+            return "HOLD", {**base, "reason": "llm_low_confidence"}
+        if not held:
+            return "HOLD", {**base, "reason": "llm_sell_not_held"}
+        return consensus, {**base, "reason": "llm_sell"}
+    return "HOLD", {**base, "reason": "llm_hold"}
 
 
 def spy_trend_gate() -> tuple[bool, str]:
@@ -215,12 +265,16 @@ def process_candidate(
     ticker = candidate["ticker"]
     t0 = time.monotonic()
     mirofish_attr = None
+    llm_attr = None
+    early_debate = None
+    early_debate_failed = False
+    llm_hold_reason = None
 
     def report(status, reason, signal=None):
         if workflow is not None:
             workflow.record(ticker, status, reason, held=held, signal=signal,
                             scores=signal.get("scores", {}) if signal else {},
-                            mirofish_tilt=mirofish_attr)
+                            mirofish_tilt=mirofish_attr, llm_decision=llm_attr)
 
     log.info(f"[{run_id}] Processing {ticker} (fund_score={candidate.get('fundamental_score', 0):.3f})")
 
@@ -455,15 +509,90 @@ def process_candidate(
         f"({elapsed:.1f}s)"
     )
 
+    # ── LLM decision layer (FM_LLM_DECISION=shadow|gate) ──
+    # One debate call per candidate reaching the decision point; the hard
+    # screens above (liquidity, news abstain, social block) already ran, so a
+    # blocked candidate never spends an LLM call. shadow: verdict logged only,
+    # legacy decision trades (and the early result is reused as the buy veto
+    # below — no second call). gate: verdict replaces the score decision
+    # (HOLD->BUY promotion allowed); any LLM failure falls back to the legacy
+    # score decision. off: skipped entirely, legacy path untouched.
+    legacy_decision = decision
+    if FM_LLM_DECISION in ("shadow", "gate"):
+        llm_attr = {"mode": FM_LLM_DECISION, "status": "pending",
+                    "legacy_decision": legacy_decision}
+        debate_signal = {
+            "ticker": ticker, "final_score": final_score, "score": final_score,
+            "tech_score": tech_score, "fund_score": fund_score,
+            "fundamental_score": fund_score,
+            "latest_close": tech_result.get("latest_close"),
+            "entry_price": tech_result.get("latest_close"),
+            "atr": tech_result.get("atr"), "regime": tech_result.get("regime"),
+            "sector": candidate.get("sector"),
+            "indicators": tech_result.get("indicators") or {},
+            "components": tech_result.get("components") or {},
+            "scores": {"news": news_score, "technical": tech_score,
+                       "fundamental": fund_score},
+        }
+        if held:
+            try:
+                from execution.risk import get_trading_client
+                def _pf(_pos, *keys):
+                    for _k in keys:
+                        _v = _pos.get(_k) if isinstance(_pos, dict) else getattr(_pos, _k, None)
+                        if _v is not None:
+                            return _v
+                    return None
+                for _pos in (get_trading_client().get_all_positions() or []):
+                    if str(_pf(_pos, "symbol", "ticker") or "").upper() == ticker:
+                        debate_signal["position"] = {
+                            "entry_price": _pf(_pos, "avg_entry_price", "entry_price"),
+                            "qty": _pf(_pos, "qty", "shares"),
+                            "unrealized_pnl": _pf(_pos, "unrealized_pl", "unrealized_pnl"),
+                            "unrealized_pnl_pct": _pf(_pos, "unrealized_plpc"),
+                        }
+                        break
+            except Exception as e:
+                log.debug(f"[{run_id}] {ticker} held-position fetch for LLM debate failed (non-fatal): {e}")
+        try:
+            from signals.agents.debate import run_debate as _debate_early
+            early_debate = _debate_early(ticker, debate_signal, market_context=market_context)
+        except Exception as e:
+            early_debate_failed = True
+            log.warning(f"[{run_id}] {ticker} LLM debate unavailable: {type(e).__name__}")
+        if early_debate is not None and "llm_provider_fallback" in (early_debate.risk_flags or []):
+            early_debate_failed = True
+            early_debate = None
+        if early_debate_failed or early_debate is None:
+            early_debate_failed = True
+            llm_attr.update(
+                status="fallback_score_gate" if FM_LLM_DECISION == "gate" else "failed_shadow",
+                reason="llm_unavailable", mapped_decision=legacy_decision, applied=False)
+        else:
+            mapped, map_attr = map_llm_decision(
+                early_debate.consensus, early_debate.avg_confidence, held=held)
+            llm_attr.update(status="ok", votes=getattr(early_debate, "votes", None),
+                            dissent_level=getattr(early_debate, "dissent_level", None),
+                            mapped_decision=mapped,
+                            applied=(FM_LLM_DECISION == "gate"), **map_attr)
+            if FM_LLM_DECISION == "gate":
+                decision = mapped
+                if decision == "HOLD":
+                    llm_hold_reason = map_attr.get("reason", "llm_hold")
+        log.info(
+            f"[{run_id}] {ticker} LLM decision [{FM_LLM_DECISION}]: "
+            f"status={llm_attr.get('status')} legacy={legacy_decision} "
+            f"mapped={llm_attr.get('mapped_decision')} conf={llm_attr.get('avg_confidence')}")
+
     if decision == "HOLD":
-        hold_reason = "mirofish_downgrade" if downgraded else "below_threshold"
+        hold_reason = llm_hold_reason or ("mirofish_downgrade" if downgraded else "below_threshold")
         try:
             from signals.social import trace_line
             trace_line(
                 "fm-social", ticker, "hold", hold_reason,
                 {"fund": fund_score, "news": news_score, "tech": tech_score,
                  "final_base": base_final, "final": final_score, "social": social_row,
-                 "mirofish_tilt": mirofish_attr},
+                 "mirofish_tilt": mirofish_attr, "llm_decision": llm_attr},
                 {"WEIGHT_NEWS": WEIGHT_NEWS, "WEIGHT_TECH": WEIGHT_TECH,
                  "WEIGHT_FUND": WEIGHT_FUND, "risk_on": risk_on},
                 outcome_ref=run_id,
@@ -474,13 +603,20 @@ def process_candidate(
         return None
 
     # Held ticker with a buy-side decision: already in the book, skip silently.
-    if held and final_score > 0:
+    # (Decision-based, not score-based: equivalent in legacy mode, and in gate
+    # mode an LLM BUY on a held name must not re-buy regardless of score.)
+    if held and decision in ("BUY", "STRONG_BUY"):
         log.info(f"[{run_id}] {ticker} held — {decision} skipped (no re-buys)")
         report("hold", "holding_no_rebuy")
         return None
 
+    # Effective side follows the (possibly LLM-mapped) decision, not the raw
+    # score sign — a promoted HOLD->BUY has a low/negative score, an LLM SELL
+    # on a held name may carry a positive one.
+    decision_side = "buy" if decision in ("BUY", "STRONG_BUY") else "sell"
+
     # REGIME_TREND_GATE: market below its long trend → no NEW longs (sells pass).
-    if REGIME_TREND_GATE and signal_side(final_score) == "buy":
+    if REGIME_TREND_GATE and decision_side == "buy":
         tg = trend_gate or {}
         if not tg.get("trend_allowed", True):
             log.info(f"[{run_id}] {ticker} {decision} skipped — trend gate closed ({tg.get('trend_detail')})")
@@ -497,7 +633,7 @@ def process_candidate(
         _eff_buy_bar = _p2f(cal_ctx["thresholds"]["buy"])
     if (
         RANK_CONCENTRATION
-        and signal_side(final_score) == "buy"
+        and decision_side == "buy"
         and (final_score - _eff_buy_bar) < RANK_MIN_MARGIN
     ):
         log.info(
@@ -509,7 +645,7 @@ def process_candidate(
 
     # EARNINGS_BLACKOUT: no new entries right before a binary event. The
     # catalysts module caches earnings dates 24h (1 yfinance call).
-    if EARNINGS_BLACKOUT and signal_side(final_score) == "buy":
+    if EARNINGS_BLACKOUT and decision_side == "buy":
         try:
             from signals.catalysts import get_upcoming_earnings
             ern = get_upcoming_earnings(ticker)
@@ -534,14 +670,24 @@ def process_candidate(
         report("deduplicated", "signal_already_evaluated")
         return None
 
+    # Order type stays deterministic: in gate mode an LLM STRONG_BUY is a
+    # market order and a plain/promoted BUY is a limit order; otherwise the
+    # legacy score/calibration-based rule applies unchanged.
+    if FM_LLM_DECISION == "gate" and llm_attr and llm_attr.get("status") == "ok":
+        order_type = "market" if decision == "STRONG_BUY" else "limit"
+    elif cal_order_type is not None:
+        order_type = cal_order_type
+    else:
+        order_type = get_order_type(final_score, risk_on=risk_on)
+
     signal = {
         "ticker": ticker,
         "run_id": run_id,
         "session_date": session_date,
         "sector": candidate.get("sector"),
         "decision": decision,
-        "side": "buy" if final_score > 0 else "sell",
-        "order_type": cal_order_type if cal_order_type is not None else get_order_type(final_score, risk_on=risk_on),
+        "side": decision_side,
+        "order_type": order_type,
         "final_score": final_score,
         "final_score_base": base_final,  # pre-social-overlay score (attribution)
         "social": social_row,  # SVC vector at decision time (None = overlay off/unknown)
@@ -569,6 +715,8 @@ def process_candidate(
         "data_quality": {"news": news_result.get("source", "unknown"),
                          "news_unavailable": news_unavailable},
     }
+    if llm_attr is not None:
+        signal["llm_decision"] = llm_attr
 
     # Metrics: track signal generation
     try:
@@ -612,7 +760,7 @@ def process_candidate(
             "fm-social", ticker, decision.lower().replace("_", "-"), "signal-written",
             {"fund": fund_score, "news": news_score, "tech": tech_score,
              "final_base": base_final, "final": final_score, "social": social_row,
-             "mirofish_tilt": mirofish_attr},
+             "mirofish_tilt": mirofish_attr, "llm_decision": llm_attr},
             {"WEIGHT_NEWS": WEIGHT_NEWS, "WEIGHT_TECH": WEIGHT_TECH,
              "WEIGHT_FUND": WEIGHT_FUND, "risk_on": risk_on,
              "mirofish_tilt": mirofish_attr},
@@ -632,14 +780,38 @@ def process_candidate(
             report("data_unavailable", workflow.entry_block, signal)
             return signal
         # Run multi-agent debate before execution (adds risk flags and confidence)
-        # Pass pre-fetched market context (macro + cross-asset) so we only fetch once per pass
-        # Catalyst context (earnings + insider) is fetched per-ticker inside the debate call
+        # shadow/gate: reuse the early verdict (one LLM call total).
+        # gate + early failure: score-gate fallback already decided — no veto.
+        # shadow + early failure: preserve today's fail-closed buy behavior.
+        # off: legacy call here, unchanged.
         DEBATE_VETO = os.getenv("DEBATE_VETO", "1").lower() in ("1", "true", "yes")
         DEBATE_MIN_CONF = float(os.getenv("DEBATE_MIN_CONF", "0.65"))
 
-        try:
-            from signals.agents.debate import run_debate as _debate
-            debate_result = _debate(ticker, signal, market_context=market_context)
+        debate_result = None
+        if FM_LLM_DECISION == "gate" and early_debate_failed:
+            pass  # fallback: trade on the legacy score decision, no debate veto
+        elif early_debate is not None:
+            debate_result = early_debate
+        elif FM_LLM_DECISION in ("shadow", "gate"):
+            log.warning(f"Debate unavailable for {ticker}: llm_debate_failed_early")
+            signal["status"] = "blocked_data"
+            col.update_one({"_id": signal["_id"]}, {"$set": {
+                "status": "blocked_data", "block_reasons": ["research_unavailable"]}})
+            report("data_unavailable", "research_unavailable", signal)
+            return signal
+        else:
+            try:
+                from signals.agents.debate import run_debate as _debate
+                debate_result = _debate(ticker, signal, market_context=market_context)
+            except Exception as e:
+                log.warning(f"Debate unavailable for {ticker}: {type(e).__name__}")
+                signal["status"] = "blocked_data"
+                col.update_one({"_id": signal["_id"]}, {"$set": {
+                    "status": "blocked_data", "block_reasons": ["research_unavailable"]}})
+                report("data_unavailable", "research_unavailable", signal)
+                return signal
+
+        if debate_result is not None:
             signal["debate"] = {
                 "consensus": debate_result.consensus,
                 "dissent_level": debate_result.dissent_level,
@@ -657,53 +829,47 @@ def process_candidate(
                 report("data_unavailable", "research_unavailable", signal)
                 return signal
 
-            # Debate Veto: block BUY if consensus is SELL/STRONG_SELL/HOLD or confidence is too low
-            if DEBATE_VETO:
-                veto_reasons = []
-                consensus = str(debate_result.consensus or "").upper()
-                avg_conf = float(debate_result.avg_confidence or 0.0)
+            if FM_LLM_DECISION != "gate":
+                # Debate Veto: block BUY if consensus is SELL/STRONG_SELL/HOLD or confidence is too low.
+                # Skipped in gate mode — the early verdict already decided.
+                if DEBATE_VETO:
+                    veto_reasons = []
+                    consensus = str(debate_result.consensus or "").upper()
+                    avg_conf = float(debate_result.avg_confidence or 0.0)
 
-                if consensus in ("SELL", "STRONG_SELL"):
-                    veto_reasons.append(f"consensus is {consensus} (dissent={debate_result.dissent_level})")
-                elif consensus == "HOLD":
-                    veto_reasons.append(f"consensus is HOLD (dissent={debate_result.dissent_level})")
-                elif avg_conf < DEBATE_MIN_CONF:
-                    veto_reasons.append(f"avg_confidence {avg_conf:.2f} < min {DEBATE_MIN_CONF}")
+                    if consensus in ("SELL", "STRONG_SELL"):
+                        veto_reasons.append(f"consensus is {consensus} (dissent={debate_result.dissent_level})")
+                    elif consensus == "HOLD":
+                        veto_reasons.append(f"consensus is HOLD (dissent={debate_result.dissent_level})")
+                    elif avg_conf < DEBATE_MIN_CONF:
+                        veto_reasons.append(f"avg_confidence {avg_conf:.2f} < min {DEBATE_MIN_CONF}")
 
-                if veto_reasons:
-                    reason_str = "; ".join(veto_reasons)
-                    log.warning(f"[{run_id}] {ticker} BUY BLOCKED by debate veto: {reason_str}")
-                    signal["status"] = "blocked_debate"
-                    signal["block_reasons"] = [f"debate veto: {reason_str}"]
-                    col.update_one(
-                        {"_id": signal["_id"]},
-                        {"$set": {
-                            "status": "blocked_debate",
-                            "block_reasons": signal["block_reasons"],
-                            "debate": signal["debate"],
-                        }},
-                    )
-                    try:
-                        from observability.metrics import metric_inc
-                        metric_inc("orders_blocked_debate", labels={"ticker": ticker})
-                    except Exception:
-                        pass
-                    report("vetoed", "debate_veto", signal)
-                    return signal
+                    if veto_reasons:
+                        reason_str = "; ".join(veto_reasons)
+                        log.warning(f"[{run_id}] {ticker} BUY BLOCKED by debate veto: {reason_str}")
+                        signal["status"] = "blocked_debate"
+                        signal["block_reasons"] = [f"debate veto: {reason_str}"]
+                        col.update_one(
+                            {"_id": signal["_id"]},
+                            {"$set": {
+                                "status": "blocked_debate",
+                                "block_reasons": signal["block_reasons"],
+                                "debate": signal["debate"],
+                            }},
+                        )
+                        try:
+                            from observability.metrics import metric_inc
+                            metric_inc("orders_blocked_debate", labels={"ticker": ticker})
+                        except Exception:
+                            pass
+                        report("vetoed", "debate_veto", signal)
+                        return signal
 
-            # Downgrade STRONG_BUY if debate strongly disagrees (fallback if veto disabled)
-            if decision == "STRONG_BUY" and debate_result.dissent_level in ("STRONG_DISAGREEMENT", "SPLIT"):
-                signal["decision"] = "BUY"
-                signal["debate_downgrade"] = True
-                log.warning(f"Debate downgraded STRONG_BUY→BUY for {ticker} (dissent={debate_result.dissent_level})")
-
-        except Exception as e:
-            log.warning(f"Debate unavailable for {ticker}: {type(e).__name__}")
-            signal["status"] = "blocked_data"
-            col.update_one({"_id": signal["_id"]}, {"$set": {
-                "status": "blocked_data", "block_reasons": ["research_unavailable"]}})
-            report("data_unavailable", "research_unavailable", signal)
-            return signal
+                # Downgrade STRONG_BUY if debate strongly disagrees (fallback if veto disabled)
+                if decision == "STRONG_BUY" and debate_result.dissent_level in ("STRONG_DISAGREEMENT", "SPLIT"):
+                    signal["decision"] = "BUY"
+                    signal["debate_downgrade"] = True
+                    log.warning(f"Debate downgraded STRONG_BUY→BUY for {ticker} (dissent={debate_result.dissent_level})")
 
         # Thesis-tracker sell overlay: if the thesis-review cron has flagged
         # this ticker (health ≤ 4 → SELL/TRIM), block the new BUY. Lets the

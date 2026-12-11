@@ -108,7 +108,7 @@ class WorkflowRun:
             raise RuntimeError("workflow_lease_lost")
 
     def record(self, ticker, status, reason, *, held=False, signal=None,
-               scores=None, skip_reason=None, mirofish_tilt=None):
+               scores=None, skip_reason=None, mirofish_tilt=None, llm_decision=None):
         self.heartbeat()
         row = {
             "run_id": self.run_id, "session_date": self.session, "ticker": ticker,
@@ -116,6 +116,8 @@ class WorkflowRun:
             "skip_reason": skip_reason,
             "mirofish_tilt": mirofish_tilt if mirofish_tilt is not None
             else (signal.get("mirofish_tilt") if signal else None),
+            "llm_decision": llm_decision if llm_decision is not None
+            else (signal.get("llm_decision") if signal else None),
             "evaluated_at": self.clock(), "scores": scores or {},
             "signal_id": str(signal.get("_id", "")) if signal else None,
             "decision": signal.get("decision") if signal else None,

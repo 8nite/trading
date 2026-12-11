@@ -1,13 +1,13 @@
 ---
 title: Memory Index
-date_modified: 2026-12-10
+date_modified: 2026-12-11
 tags: [index, memory]
 status: active
 ---
 
 # Memory Index (algo-trading)
 
-Topic notes (durable). Graph: `graphify-out/graph.json` (146 nodes, 243 links, stamped 2026-12-10).
+Topic notes (durable). Graph: `graphify-out/graph.json` (151 nodes, 250 links, stamped 2026-12-11).
 
 ## Architecture (2026-08-21)
 
@@ -22,6 +22,7 @@ Topic notes (durable). Graph: `graphify-out/graph.json` (146 nodes, 243 links, s
 - [[jev-shadow-provider-2026-11-05]] — Jev shadow-only provider (JEV_ENABLED=0 default); backfill n=26 NO promotion, re-read at n≈100; block promotion until walk-forward Brier check
 - [[mirofish-tilt-and-jev-2026-11-07]] — MiroFish paper decision tilt (enabled; native BUY/STRONG_BUY only, max 0.02, Alpaca NYSE freshness, ≤10% surviving-BUY sizing trim, full attribution) + Jev provider restore (11/11 tests); CDM not implemented
 - [[news-fallback-repair-2026-11-19]] — yfinance `.news` raise → query1 search-API fallback repair; 606-article refill, 93/99 tickers `ok`
+- [[llm-decision-gate-2026-12-11]] — FM_LLM_DECISION off/shadow/gate (mode B: LLM decides, HOLD→BUY promotion, score fallback on failure); **gate is code default** (operator 2026-12-11); 1012 tests pass
 
 ## Lessons
 

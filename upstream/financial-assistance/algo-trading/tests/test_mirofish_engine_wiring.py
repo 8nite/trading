@@ -66,6 +66,7 @@ def _engine(monkeypatch, *, tech, fund=0.5, news=0.0, held=False, cal_ctx=None,
     monkeypatch.setattr(engine, "RANK_CONCENTRATION", False)
     monkeypatch.setattr(engine, "EARNINGS_BLACKOUT", False)
     monkeypatch.setattr(engine, "FM_RISK_DEBATE_FLAG", False)
+    monkeypatch.setattr(engine, "FM_LLM_DECISION", "off")
     monkeypatch.setattr(engine, "_load_thesis_sell_overlay", lambda: {})
     monkeypatch.setattr(social, "ENABLED", False)
     monkeypatch.setattr(promotion, "evaluate_tilt", lambda *a, **k: (0.0, {"status": "neutral"}))

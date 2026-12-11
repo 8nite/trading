@@ -302,6 +302,7 @@ class TestCalibratedDecisionSurvives(unittest.TestCase):
         fake_debate.reasonings = []
 
         with patch.object(calibration, "calibrated_composite", side_effect=fake_calibrated_composite), \
+             patch.object(engine, "FM_LLM_DECISION", "off"), \
              patch.object(engine, "get_collection", return_value=mock_coll), \
              patch("signals.agents.debate.run_debate", return_value=fake_debate), \
              patch("signals.social.trace_line", return_value=None), \

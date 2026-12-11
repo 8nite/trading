@@ -1254,6 +1254,14 @@ def _build_debate_prompt(ticker: str, signal: dict, market_context: Optional[dic
     r3m = returns.get("threeMonth", returns.get("3mo", "N/A"))
     r1yr = returns.get("year", returns.get("1yr", "N/A"))
 
+    # Held-position snapshot (LLM decision gate sell evaluations); absent for new entries
+    position = signal.get("position") or {}
+    position_block = ""
+    if position:
+        position_block = (f"\nPosition (held): entry=${position.get('entry_price')} "
+                          f"qty={position.get('qty')} unrealized_pnl=${position.get('unrealized_pnl')} "
+                          f"({position.get('unrealized_pnl_pct')})")
+
     # Market context (macro + cross-asset) — formatted for token efficiency
     market_block = ""
     if market_context:
@@ -1321,7 +1329,7 @@ Regime: {regime}
 Sector: {sector}
 Fundamentals: PE={pe}, Beta={beta}, PEG={peg}
 Technicals: RSI(14)={rsi}, EMA9={ema9}, EMA21={ema21}, MACD_Hist={macd_hist}
-Returns: 1mo={r1m}%, 3mo={r3m}%, 1yr={r1yr}%
+Returns: 1mo={r1m}%, 3mo={r3m}%, 1yr={r1yr}%{position_block}
 
 === STRATEGY HEALTH (self-evaluation) ===
 {strategy_health_block}
