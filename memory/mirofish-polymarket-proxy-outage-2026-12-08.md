@@ -79,12 +79,14 @@ or a DDNS + firewall-sync job (needs AWS creds on host).
   killed (`:8889` closed), `scripts/pm-proxy-tunnel.sh` deleted. Manual
   producer run `run_no5akfctmxm6zxvq` ok/exit 0 via direct proxy; advisor
   ACTIVE fresh (`pm_e7429e55…`, age ~147s at verify).
-- **Old key not yet deleted**: `iam:DeleteAccessKey` is denied by the
-  provisioner policy (least-privilege, by design). Root must delete the old
-  key (description `opencode`, unused 70d) in the console — Security
-  credentials → old key → Delete. Until then both keys are Active; only the
-  new key's secret is vaulted in k8s (old secret remains only in host vault
-  entry `aws-provisioner-secret`).
+- **Old key deleted 2026-12-13** (browser-harness root session, deactivate →
+  type-to-confirm delete; verified `Access keys (1)` — only the new key
+  remains). API deletion is denied by the provisioner policy
+  (`iam:DeleteAccessKey`, least-privilege by design), hence console.
+  Host vault entry `aws-provisioner-secret` (old secret) is now inert — its
+  AWS key no longer exists; agent-side removal is guard-blocked, delete it
+  manually in a terminal if desired. STS via the k8s-stored pair
+  re-verified after deletion.
 - Standing risk unchanged: residential DHCP can rotate the host IP again →
   same failure mode, watchdog flags per-slot; fix = re-run the Lightsail +
   Tinyproxy allow-list step above with the k8s-stored creds.
