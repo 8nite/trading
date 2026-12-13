@@ -239,6 +239,14 @@ atr_mult:0.7}` kill switch. Tests `test_underlying_stop_shadow.py` (5);
 full suite 151 passed. Evidence review point: n≥20 fired shadow triggers
 with paired actual outcomes (~monthly with s5 flow).
 
+Watcher design smell (found 2026-12-14, not changed): `watch_explore.py`
+step-up condition (s1 drought + low s5 fill rate) is permanently true while
+s1 starves, so budget pins at max 3/day through any above-floor bleed —
+only brake is LOSS_FLOOR_HKD −20,000 over the window (s5 trailing net
+−8,800 HKD at check). Candidate guard: step up only if window s5_net ≥ 0.
+Left as operator policy decision (Oct learning-budget design intent);
+watcher cron itself is healthy (daily HOLD logs, writes only on change).
+
 Monthly evidence chain (2026-12-14): ai-manager job `cron_ybby2bmtmxlwpzrt`
 command now chains shadow_spreads + mirofish_gate_audit + trade_audit
 (PATCH-verified, manual run exit 0 ~7s). Shadow journal rows start
