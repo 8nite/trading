@@ -20,6 +20,7 @@ The result of each close is journaled to trades-{date}.jsonl with kind=monitor.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
@@ -27,7 +28,14 @@ from pathlib import Path
 import pandas as pd
 
 from .client import FutuClient, FutuError
-from .journal import get_combine_mode, get_variant, hkt_today
+from .journal import (
+    default_multiplier,
+    get_combine_mode,
+    get_variant,
+    hkt_today,
+    row_multiplier,
+    row_realized_pnl_hkd,
+)
 from .logging_setup import get_logger
 from .notify import send as telegram_send
 from .time_window import HKT
@@ -66,6 +74,14 @@ class PositionAction:
     peak_pnl_pct: float | None = None
     giveback_pct: float | None = None
     hold_duration_minutes: float | None = None
+    contract_multiplier: float = 50.0
+    # Underlying-stop shadow (2026-12-13): journal-only evidence fields.
+    # Never consulted by exit logic until a shadow A/B promotes it.
+    shadow_spot: float | None = None
+    shadow_entry_spot: float | None = None
+    shadow_adverse_pts: float | None = None
+    shadow_atr: float | None = None
+    shadow_stop_hit: bool = False
 
 
 def _classify_session(now_hkt: datetime) -> str:
@@ -223,6 +239,40 @@ def _eod_flatten_hit(*, direction: str | None, strategy_id: str | None,
     return t >= cutoff
 
 
+def shadow_adverse_pts(direction: str | None, entry_spot: float | None,
+                       spot: float | None) -> float | None:
+    """Adverse underlying move in points (positive = against the position)."""
+    if direction not in ("CALL", "PUT") or entry_spot is None or spot is None:
+        return None
+    return (entry_spot - spot) if direction == "CALL" else (spot - entry_spot)
+
+
+def shadow_stop_hit(adverse_pts: float | None, atr: float | None,
+                    atr_mult: float = 0.7) -> bool:
+    """0.7×ATR14 adverse-move trigger (offline A/B candidate, 2026-12-13)."""
+    if adverse_pts is None or not atr or atr <= 0:
+        return False
+    return adverse_pts >= atr_mult * atr
+
+
+def _atr14_latest(parquet_path: Path, window: int = 14) -> float | None:
+    """Latest ATR14 from the local daily-bars parquet (shadow use only)."""
+    try:
+        df = pd.read_parquet(parquet_path)
+        if len(df) < window + 1:
+            return None
+        tail = df.tail(window + 1)
+        trs = []
+        closes = tail["close"].astype(float).tolist()
+        for i in range(1, len(tail)):
+            h, l, pc = float(tail["high"].iloc[i]), float(tail["low"].iloc[i]), closes[i - 1]
+            trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+        return sum(trs) / len(trs) if trs else None
+    except Exception as e:  # shadow must never break the monitor
+        log.warning("shadow_atr_failed", err=str(e))
+        return None
+
+
 def _time_exit_hit(
     pnl_pct: float,
     opened_at: str | None,
@@ -355,16 +405,30 @@ def _load_entry_costs(journal_dir: Path) -> dict[str, dict]:
             if r.get("status") in ("CLOSED", "ERROR"):
                 out.pop(code, None)
                 continue
-            entry = float(r.get("ask") or r.get("mid") or r.get("est_cost_hkd") or 0)
+            qty = int(r.get("qty") or 1)
+            mult = row_multiplier(r)
+            entry = float(r.get("ask") or r.get("mid") or r.get("entry_cost") or 0)
+            if entry <= 0 and r.get("est_cost_hkd"):
+                # Legacy rows stored est_cost_hkd = ask*qty; new rows store ask*qty*mult.
+                denom = max(1.0, qty * mult) if r.get("contract_multiplier") else max(1, qty)
+                entry = float(r["est_cost_hkd"]) / denom
             if entry <= 0:
                 continue
+            # ponytail: MONITOR/CLOSING rows carry no direction/expiry and a
+            # fresh ts — letting them overwrite the SUBMITTED entry silently
+            # disabled EOD CALL-flatten (direction=None) and max_hold_days
+            # (opened_at=now, held always 0d). Preserve identity fields from
+            # the prior row unless this row is a fresh SUBMITTED open.
+            prior = out.get(code, {})
+            is_open = r.get("status") == "SUBMITTED"
             out[code] = {
                 "entry_cost": entry,
-                "direction": r.get("direction"),
-                "opened_at": r.get("ts"),
-                "expiry": r.get("expiry"),
-                "qty": r.get("qty"),
-                "strategy_id": r.get("strategy_id", "s1_control"),
+                "direction": r.get("direction") or prior.get("direction"),
+                "opened_at": r.get("ts") if is_open else (prior.get("opened_at") or r.get("ts")),
+                "expiry": r.get("expiry") or prior.get("expiry"),
+                "qty": qty,
+                "contract_multiplier": mult,
+                "strategy_id": r.get("strategy_id") or prior.get("strategy_id", "s1_control"),
             }
     return out
 
@@ -409,7 +473,7 @@ def _confirm_closing_positions(
     still holds it, the close did NOT fill — leave it CLOSING so the main loop
     re-manages it (anti-stacking prevents duplicate SELLs).
     """
-    closing: dict[str, dict] = {}
+    closing: dict[tuple[str, object], dict] = {}
     if journal_dir.exists():
         for path in sorted(journal_dir.glob("trades-*.jsonl")):
             for line in path.read_text().splitlines():
@@ -420,9 +484,13 @@ def _confirm_closing_positions(
                 if r.get("kind") in ("skip", "reconcile"):
                     continue
                 if r.get("status") == "CLOSING" and r.get("order_id"):
-                    closing[r["code"]] = r
+                    closing[(r["code"], r.get("order_id"))] = r
                 elif r.get("status") == "CLOSED":
-                    closing.pop(r.get("code"), None)
+                    closing.pop((r.get("code"), r.get("order_id")), None)
+                    # Legacy rows keyed by code only (pre order_id tracking):
+                    # clear any pending close for the same code as well.
+                    for k in [k for k in closing if k[0] == r.get("code")]:
+                        closing.pop(k, None)
     if not closing:
         return 0
     # Broker position_list may keep returning a code with qty=0 for the rest
@@ -440,14 +508,15 @@ def _confirm_closing_positions(
     confirmed = 0
     log_path = journal_dir / f"trades-{today.isoformat()}.jsonl"
     with log_path.open("a") as f:
-        for code, c in closing.items():
+        for (code, _order_id), c in closing.items():
             if code in broker_codes:
                 continue  # broker still holds → close didn't fill; main loop re-manages
             entry = float(c.get("entry_cost") or 0)
             exit_bid = float(c.get("current_bid") or 0)
             qty = int(c.get("qty") or 0)
+            mult = row_multiplier(c)
             realized = (
-                round((exit_bid - entry) * qty, 2) if entry > 0 and qty > 0 else None
+                round((exit_bid - entry) * qty * mult, 2) if entry > 0 and qty > 0 else None
             )
             row = {
                 "date": today.isoformat(),
@@ -462,6 +531,7 @@ def _confirm_closing_positions(
                 "code": code,
                 "reason": f"broker-confirmed close (position gone); {c.get('reason', '')}",
                 "qty": qty,
+                "contract_multiplier": mult,
                 "entry_cost": entry,
                 "current_bid": exit_bid,
                 "current_ask": c.get("current_ask"),
@@ -496,6 +566,80 @@ def _get_current_quotes(client: FutuClient, codes: list[str], batch: int = 50) -
     return out
 
 
+def _cancel_stale_entry_orders(
+    client: FutuClient,
+    *,
+    ttl_minutes: float = 30.0,
+    now_hkt: datetime | None = None,
+    dry_run: bool = False,
+) -> list[str]:
+    """Cancel resting HK.HSI BUY limit orders older than `ttl_minutes`."""
+    if ttl_minutes <= 0 or not hasattr(client, "list_open_orders"):
+        return []
+    try:
+        orders = client.list_open_orders()
+    except Exception as e:
+        log.warning("list_open_orders_failed", err=str(e))
+        return []
+    if orders is None or orders.empty:
+        return []
+
+    now_hkt = now_hkt or datetime.now(HKT)
+    cancelled: list[str] = []
+    for _, ord_row in orders.iterrows():
+        code = str(ord_row.get("code", ""))
+        if not code.startswith("HK.HSI"):
+            continue
+        side = str(ord_row.get("trd_side", "")).upper()
+        if "BUY" not in side:
+            continue
+        oid = str(ord_row.get("order_id", "")).strip()
+        ctime_raw = ord_row.get("create_time")
+        if not oid or not ctime_raw:
+            continue
+        try:
+            created = datetime.fromisoformat(str(ctime_raw).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=HKT)
+        else:
+            created = created.astimezone(HKT)
+        age_min = (now_hkt - created).total_seconds() / 60.0
+        if age_min < ttl_minutes:
+            continue
+        if dry_run:
+            log.info("monitor_dry_cancel_stale_entry", code=code, order_id=oid, age_min=round(age_min, 1))
+            cancelled.append(oid)
+            continue
+        try:
+            client.cancel_order(oid, side="BUY")
+            cancelled.append(oid)
+            log.info("monitor_stale_entry_cancelled", code=code, order_id=oid, age_min=round(age_min, 1))
+        except FutuError as e:
+            log.warning("monitor_stale_entry_cancel_failed", code=code, order_id=oid, err=str(e))
+    return cancelled
+
+
+def _positions_with_retry(client: FutuClient, attempts: int = 3, delay_s: float = 5.0) -> pd.DataFrame:
+    """Fetch broker positions, absorbing transient OpenD blips.
+
+    A single "Network interruption" used to kill the whole 15-min monitor
+    cycle (missed stop window). Retry twice, then re-raise so the cron
+    wrapper still alerts on a hard outage.
+    """
+    last: FutuError | None = None
+    for i in range(attempts):
+        try:
+            return client.positions()
+        except FutuError as e:
+            last = e
+            log.warning("monitor_positions_fetch_retry", attempt=i + 1, err=str(e)[:150])
+            if i + 1 < attempts:
+                time.sleep(delay_s)
+    raise last  # type: ignore[misc]
+
+
 def monitor_positions(
     client: FutuClient,
     journal_dir: Path,
@@ -522,12 +666,18 @@ def monitor_positions(
     variant = get_variant(cfg)
     combine_mode = get_combine_mode(cfg)
 
-    positions = _filter_hsi_options(client.positions())
+    positions = _filter_hsi_options(_positions_with_retry(client))
     # Broker-grounded confirmation: promote any CLOSING rows whose position has
     # since vanished from the broker (the close actually filled). Done BEFORE
     # the empty-check on purpose — a just-filled close leaves the broker with
     # zero positions, and we must still record its realized P&L.
     _confirm_closing_positions(client, journal_dir, positions, today, variant, combine_mode=combine_mode, state_dir=state_dir)
+    now_hkt = now_hkt or datetime.now(HKT)
+    s_cfg = (cfg or {}).get("strategy", {}) or {}
+    is_real_env = str((cfg or {}).get("env", {}).get("futu_env", "SIMULATE")).upper() != "SIMULATE"
+    live_cfg = (s_cfg.get("live", {}) or {}) if is_real_env else {}
+    entry_ttl = float(live_cfg.get("entry_order_ttl_minutes", s_cfg.get("entry_order_ttl_minutes", 30.0)))
+    _cancel_stale_entry_orders(client, ttl_minutes=entry_ttl, now_hkt=now_hkt, dry_run=dry_run)
     if positions.empty:
         log.info("monitor_no_positions")
         return actions
@@ -538,6 +688,23 @@ def monitor_positions(
 
     log.info("monitor_checking", n=len(positions), with_quotes=len(quotes),
              with_entries=len(entries))
+
+    # Underlying-stop shadow (journal-only): one spot fetch + one ATR read
+    # per run. Any failure disables shadow for this cycle, never the monitor.
+    _shadow_cfg = s_cfg.get("underlying_stop_shadow", {}) or {}
+    shadow_enabled = bool(_shadow_cfg.get("enabled", False))
+    shadow_mult = float(_shadow_cfg.get("atr_mult", 0.7))
+    shadow_spot = None
+    shadow_atr_now = None
+    if shadow_enabled:
+        try:
+            snap = client.hsi_snapshot()
+            shadow_spot = float(snap["last_price"].iloc[0])
+        except Exception as e:
+            log.warning("shadow_spot_failed", err=str(e))
+        if shadow_spot:
+            shadow_atr_now = _atr14_latest(
+                Path(__file__).resolve().parents[2] / "data" / "raw" / "hsi_history.parquet")
 
     # Attribution + reconciliation setup.
     now_hkt = now_hkt or datetime.now(HKT)
@@ -692,6 +859,10 @@ def monitor_positions(
 
         # Update high-water mark + sticky trail-arming state + peak-profit giveback state.
         state = _load_state(code, state_dir=state_dir)
+        shadow_entry_spot = None
+        shadow_adverse = None
+        shadow_atr_v = None
+        shadow_hit = False
         high_water = state.get("high_water")
         if high_water is None or current_price > high_water:
             high_water = current_price
@@ -731,6 +902,21 @@ def monitor_positions(
         if state_changed:
             state["updated_at"] = datetime.now(timezone.utc).isoformat()
             _save_state(code, state, state_dir=state_dir)
+
+        # Underlying-stop shadow: set entry spot/ATR once (first cycle seen;
+        # monitor runs */15 so this is normally minutes after entry), then
+        # log adverse move + trigger state. Never affects `action`.
+        if shadow_enabled and shadow_spot:
+            if not state.get("shadow_entry_spot"):
+                state["shadow_entry_spot"] = shadow_spot
+                state["shadow_atr"] = shadow_atr_now
+                state["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _save_state(code, state, state_dir=state_dir)
+            shadow_entry_spot = state.get("shadow_entry_spot")
+            shadow_atr_v = state.get("shadow_atr") or shadow_atr_now
+            shadow_adverse = shadow_adverse_pts(
+                entry.get("direction"), shadow_entry_spot, shadow_spot)
+            shadow_hit = shadow_stop_hit(shadow_adverse, shadow_atr_v, shadow_mult)
 
         # Trailing stop math: once armed, the stop rises to high_water * (1 - trail_pct).
         trailing_stop_price = None
@@ -909,6 +1095,12 @@ def monitor_positions(
             peak_pnl_pct=peak_pnl_pct,
             giveback_pct=round(giveback_fraction, 4) if (giveback_armed and peak_pnl_pct > 0) else None,
             hold_duration_minutes=round(hold_minutes, 1) if hold_minutes is not None else None,
+            contract_multiplier=float(entry.get("contract_multiplier") or default_multiplier(code)),
+            shadow_spot=shadow_spot if shadow_enabled else None,
+            shadow_entry_spot=shadow_entry_spot,
+            shadow_adverse_pts=round(shadow_adverse, 2) if shadow_adverse is not None else None,
+            shadow_atr=round(shadow_atr_v, 2) if shadow_atr_v else None,
+            shadow_stop_hit=shadow_hit,
         )
 
         if action in ("CLOSE_STOP", "CLOSE_TAKE", "CLOSE_TRAIL", "CLOSE_GIVEBACK", "CLOSE_DTE_URGENCY", "CLOSE_TIME_EXIT", "CLOSE_EOD") and qty > 0:
@@ -1129,6 +1321,7 @@ def _journal_actions(actions: list[PositionAction], journal_dir: Path, today: da
                 "code": a.code,
                 "reason": a.reason,
                 "qty": a.qty,
+                "contract_multiplier": a.contract_multiplier,
                 "entry_cost": a.entry_cost,
                 "current_bid": a.current_bid,
                 "current_ask": a.current_ask,
@@ -1144,6 +1337,12 @@ def _journal_actions(actions: list[PositionAction], journal_dir: Path, today: da
                 row["peak_pnl_pct"] = round(a.peak_pnl_pct, 4)
             if a.giveback_pct is not None:
                 row["giveback_pct"] = round(a.giveback_pct, 4)
+            if a.shadow_spot is not None:
+                row["shadow_spot"] = round(a.shadow_spot, 2)
+                row["shadow_entry_spot"] = round(a.shadow_entry_spot, 2) if a.shadow_entry_spot else None
+                row["shadow_adverse_pts"] = a.shadow_adverse_pts
+                row["shadow_atr"] = a.shadow_atr
+                row["shadow_stop_hit"] = a.shadow_stop_hit
             if a.hold_duration_minutes is not None:
                 row["hold_duration_minutes"] = round(a.hold_duration_minutes, 1)
 

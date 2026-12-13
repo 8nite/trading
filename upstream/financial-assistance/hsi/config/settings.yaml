@@ -150,6 +150,18 @@ strategy:
   max_open_positions: 3
   daily_loss_limit_hkd: 5000
   max_position_hkd: 200000
+  # Cancel unfilled BUY limit orders older than this (minutes) in position_monitor.
+  entry_order_ttl_minutes: 30
+
+  # Small-start guardrails applied automatically when FUTU_ENVIRONMENT=REAL.
+  # Scale up gradually by raising these caps once live fills prove out.
+  live:
+    max_contracts_per_trade: 1
+    max_open_positions: 1
+    daily_loss_limit_hkd: 5000
+    max_position_hkd: 20000
+    spread_max_pct: 0.15
+    entry_order_ttl_minutes: 30
   # Conviction scaling: position size scales by decision.confidence (0-1).
   # At confidence=0.15 (barely over threshold) -> 20% of base budget (floor).
   # At confidence=0.50 -> 50% of base budget.
@@ -283,7 +295,15 @@ strategy:
   # CALL/PUT asymmetry at n=50 (regime check 2026-10-19: day-lean 71% vs index).
   eod_flatten_calls:
     enabled: true
-    from_hkt: "15:15"   # last afternoon slot; stays inside the liquid session gate
+    from_hkt: "15:00"   # two monitor slots (15:00+15:15) inside the liquid session gate (2026-12-13: single-slot window missed on deferred/unfilled closes)
+    entry_cutoff_hkt: "15:00"  # block new naked CALL entries at/after EOD window opens
+
+  # Underlying-stop shadow (2026-12-13): journal-only adverse-move trigger
+  # logging (0.7xATR14 candidate from underlying_stop_ab.py). NEVER drives
+  # exits until a shadow A/B promotes it. Kill switch: enabled:false.
+  underlying_stop_shadow:
+    enabled: true
+    atr_mult: 0.7
 
   # Schedule
   run_times_hkt: ["09:35", "12:00", "15:00"]  # signal runs (HKT, M-F)
@@ -366,7 +386,10 @@ news:
 mirofish_gate:
   enabled: true
   runs_path: "~/.mirofish/runs.jsonl"
-  max_age_hours: 20
+  # 26h covers a rehearsal generated ~19:00 HKT through the full next-day
+  # session (09:15-16:00 HKT). 20h expired mid-afternoon (~15:00 HKT = 20.0h
+  # age), muting the gate for the EOD-flatten window daily.
+  max_age_hours: 26
   panic_threshold: 0.60
   neg_sentiment: -0.40
   risk_off_factor: 0.50
@@ -408,7 +431,8 @@ logging:
   level: INFO
   log_file: logs/hsi.log
 
-# Exit quality layer (architecture A3, feature-flagged default OFF)
+# Exit quality layer (architecture A3, feature-flagged; flags default ON here —
+# enabled:true below is the live value, per-flag overrides follow)
 # Clean-room from research/02 nofx N3/N4 patterns.
 #   NOTE: afb81c8 (2026-08-21) inserted this section mid-way through
 #   strategy: with top-level indentation, silently re-nesting the rest of
@@ -424,7 +448,7 @@ logging:
 #     close on >= 40% giveback from peak.
 #   - Re-entry cooldown: 4h per-direction cooldown after a close.
 exit_quality:
-  enabled: true                       # feature-flagged default OFF
+  enabled: true                       # live value (flags individually overridable)
   min_hold_minutes: 90                # default 90 min min-hold throttle
   bypass_loss_pct: -0.03              # price-basis loss <= -3% bypasses min-hold
   bypass_gain_pct: 0.08               # price-basis gain >= +8% bypasses min-hold

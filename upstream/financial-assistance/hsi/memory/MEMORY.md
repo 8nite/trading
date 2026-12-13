@@ -1,7 +1,7 @@
 ---
-date_modified: 2026-11-26
+date_modified: 2026-12-13
 tags: [hsi, memory, index]
-related: ["[[hsi-eod-flatten-2026-10-19]]", "[[hsi-event-gating-upgrade]]", "[[hsi-explore-fill-2026-09-04]]", "[[hsi-full-backtest-2026-07-13]]", "[[hsi-futures-econ-news-upgrade-2026-08-21]]", "[[hsi-history-fetch-stall-2026-07-22]]", "[[hsi-futu-sms-blackout-2026-11-09]]", "[[hsi-mirofish-gate-news-actionability-2026-11-14]]", "[[hsi-profitability-levers-2026-11-14]]", "[[hsi-pnl-reconcile-s1-cap-2026-11-20]]", "[[sleeve-registry]]"]
+related: ["[[hsi-eod-flatten-2026-10-19]]", "[[hsi-event-gating-upgrade]]", "[[hsi-explore-fill-2026-09-04]]", "[[hsi-full-backtest-2026-07-13]]", "[[hsi-futures-econ-news-upgrade-2026-08-21]]", "[[hsi-history-fetch-stall-2026-07-22]]", "[[hsi-history-truncation-2026-11-24]]", "[[hsi-futu-sms-blackout-2026-11-09]]", "[[hsi-mirofish-gate-news-actionability-2026-11-14]]", "[[hsi-profitability-levers-2026-11-14]]", "[[hsi-pnl-reconcile-s1-cap-2026-11-20]]", "[[hsi-code-audit-fixes-2026-12-01]]", "[[hsi-fix-batch-2026-12-03]]", "[[hsi-live-readiness-fixes-2026-12-06]]", "[[hsi-iv-gate-taxonomy-fix-2026-12-08]]", "[[hsi-health-check-2026-12-10]]", "[[sleeve-registry]]"]
 ---
 
 # HSI Memory Index
@@ -12,6 +12,42 @@ Durable knowledge for the HSI options paper-trading system. Daily ops live in
 of the daily briefs.
 
 ## Exit & construction
+
+- [[hsi-construction-routing-2026-12-13]] — buy/sell × call/put routing matrix
+  by IV pctile + direction (naked buy low-IV, debit vertical mid-IV, defined-risk
+  credit spread high-IV/no-edge; never naked short); live path is BUY-only
+  single-leg and live `s4_ivsell` actually BUYS at IV≥0.75 (never schedule
+  as-is); true spreads sim-only (S2 PF 0.11–0.33, S4 n=7–8) → shadow-log
+  first, M4 promotion bar. Also fixes `_load_entry_costs` MONITOR-row identity
+  clobber that silently disabled EOD CALL-flatten + max_hold_days (2026-12-09
+  CALL held overnight → −79% STOP); regression test, 125 pytest pass.
+  Same-day follow-up: EOD window widened to two slots (from_hkt 15:00);
+  `scripts/shadow_spreads.py` first run (1y to 2026-12-11, seeds 42–44):
+  s2 debit PF 0.19–0.29, s4 credit (M3 legs) PF 0.70–0.90 net-negative —
+  M3 S4 magic did not replicate; both shadow_continue, now on ai-manager
+  monthly job `cron_ybby2bmtmxlwpzrt` (13th 09:00 ET, verified exit 0).
+  Signal audit (`signal_audit.py`, 2,062 rows/77d): no duplicate pairs
+  (max |r|=0.34); blend cancelation = structural offsets (model mean 0.631
+  vs TA 0.299) + dead volatility (sd 0.016). Recombine A/B
+  (`signal_recombine_ab.py`, 73d): log-odds+expanding de-bias sd 0.038 vs
+  journal 0.024, fired 31 vs 13, Brier 0.2475 vs 0.2520 — supportive, n too
+  small to wire; **full_backtest A/B then REJECTED it**: 1y+conv-gate
+  logodds_debias hit 48.1%/PF 1.06 vs relative 65.2%/PF 1.80 (weighted
+  64.3%/1.71) — offsets carry regime info; mode stays default-off dead end,
+  live v07y relative corroborated. Models snapshot/restored (retrain
+  overwrites metrics.json — always snapshot around full_backtest).
+  Trade audit (`trade_audit.py`): IV-spike veto REJECTED (s5-era post-spike
+  PUT +31/trade = clean +32; all-era effect was legacy confounding); STOP
+  fills median −17pp past trigger (7/19 beyond −20pp); underlying-stop
+  A/B (`underlying_stop_ab.py`): 1.5×ATR dead (1/15 fired), 0.7×ATR14 fires
+  5/15 stops at +26.7pts est Δ with 0/15 winner false-fires (daily-close) →
+  intraday shadow now WIRED journal-only in monitor (spot via
+  hsi_snapshot, entry spot/ATR set-once in state, `shadow_*` MONITOR fields,
+  never drives exits; config kill switch; revisit at n≥20 fired); MiroFish
+  gate audit (`mirofish_gate_audit.py`): INSUFFICIENT EVIDENCE — 30% of runs
+  blocked but only 2 fired days since 11-26, applied-without-block never
+  occurs at qty-1; rerun monthly; regime filter verified
+  alive (484 pairs, IC +0.449, scale 1.0 correct, never yet shrunk).
 
 - [[hsi-eod-flatten-2026-10-19]] — intraday-only CALLs (CLOSE_EOD ≥15:15 HKT) +
   entry-day DTE-urgency exemption; fixes CALL overnight-gap bleed (live
@@ -53,6 +89,26 @@ of the daily briefs.
   sleeve P&L (s1 −72.6 vs s5 +6.4) rendered on `/hsi-options`; temporary s1
   cap `max_qty: 1` (revert at n=50 s1 closes); 11-20 s5 PUT take-profit
   +77.2% broker-confirmed +152 (s5 realized ≈+375).
+- [[hsi-code-audit-fixes-2026-12-01]] — code audit batch: HKT-clock fix
+  (`hkt_today`), cooldown hours bug, `or 0.5` → None-check in decision blend,
+  pnl open-match + closed/expiry double-count fix (realized −4,101, 53 closes),
+  daily-loss provisional-CLOSING leg, DTE defaults 4/11, weights-dict copy.
+- [[hsi-fix-batch-2026-12-03]] — health-check follow-up: cooldown date-expiry
+  + HKT clocks, None-order_id dedup, (code,order_id) close promotion, spread
+  default 0.60, cron WORKDIR/HKT-hour portability (5 wrappers), fail-loud
+  config + IV-history logging, dead Friday branch removal.
+- [[hsi-live-readiness-fixes-2026-12-06]] — 50× HKD multiplier across sizing/risk/PnL/dashboard,  `strategy.live` small-start caps (`max_qty=1`, `max_open=1`, `max_pos=20k`, `spread=15%`),
+  `SIMULATE`-only `s5_explore`, `15:00 HKT` EOD CALL entry cutoff, stale BUY order TTL cancel,
+  `ACTIVE` account filter, DST-immune HKT cron schedule. `FUTU_ENVIRONMENT=SIMULATE` kept until
+  `FUTU_TRADE_PWD` set and real account funded.
+- [[hsi-iv-gate-taxonomy-fix-2026-12-08]] — `IV_EXTREME` restored to
+  `SKIP_TAXONOMY` (61 historical IV blocks misfiled as OTHER, history kept
+  immutable) + regression test + README horizons correction.
+- [[hsi-health-check-2026-12-10]] — monitor positions-fetch retry
+  (transient OpenD blip no longer kills a 15-min stop window),
+  MiroFish `max_age_hours` 20→26 (afternoon sessions were always stale),
+  `RotatingFileHandler` for `hsi.log` (27MB unbounded, prior full-disk
+  outage) + cron-log gzip.
 
 ## Ops & sleeves
 
@@ -60,6 +116,9 @@ of the daily briefs.
   kill criteria, demote path (active since 2026-08-21).
 - [[hsi-history-fetch-stall-2026-07-22]] — Futu/OpenD fetch stall 07-14→07-22,
   cron lesson.
+- [[hsi-history-truncation-2026-11-24]] — history parquet collapsed to 45 rows
+  after squash move (gitignored data lost); 10y backfill to 2,460 rows +
+  `history_days` 60→365 + `MIN_HISTORY_ROWS 150` depth guard.
 - [[hsi-futu-sms-blackout-2026-11-09]] — five full-session blackouts (Futu
   OpenD SMS re-auth, 28/28 fetch FAILED each day, $0 by absence); fetch-gate
   safe abort validated at scale, human-action-required failure class, flat-book

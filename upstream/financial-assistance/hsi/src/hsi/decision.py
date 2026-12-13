@@ -108,6 +108,27 @@ def _cap_model(p: float, cap: float = 0.65) -> float:
     return p
 
 
+def _logit(p: float) -> float:
+    p = min(max(p, 1e-6), 1 - 1e-6)
+    return math.log(p / (1 - p))
+
+
+def expanding_logit_biases(history: list[dict], min_hist: int = 10) -> dict[str, float]:
+    """Per-signal expanding mean of logits over prior days (point-in-time).
+
+    Signals with < min_hist observations get no bias (no centering) — cold
+    start reproduces the plain log-odds combine.
+    """
+    sums: dict[str, float] = {}
+    counts: dict[str, int] = {}
+    for probs in history:
+        for k, v in probs.items():
+            if isinstance(v, (int, float)) and v is not None:
+                sums[k] = sums.get(k, 0.0) + _logit(float(v))
+                counts[k] = counts.get(k, 0) + 1
+    return {k: sums[k] / counts[k] for k in sums if counts[k] >= min_hist}
+
+
 # ── Main ───────────────────────────────────────────────────────────────
 def decide(
     model_prob: float,
@@ -134,10 +155,11 @@ def decide(
     put_threshold: float = 0.47,
     model_cap: float = 0.65,
     # Combine & smoothing configuration (v07y)
-    combine_mode: str = "weighted",  # "weighted" | "relative"
+    combine_mode: str = "weighted",  # "weighted" | "relative" | "logodds_debias"
     smoothing_enabled: bool = False,
     smoothing_span: int = 3,
     prev_prob: float | None = None,
+    combine_biases: dict[str, float] | None = None,  # logodds_debias only: per-signal logit offsets
     # Veto: if model is extreme AND 3+ non-model factors all disagree, force HOLD
     model_veto_threshold: float = 0.35,  # |model - 0.5| > 0.35 (i.e. P>0.85 or P<0.15) triggers veto check
     veto_disagreement: float = 0.10,     # non-model factor must disagree by this much
@@ -210,6 +232,16 @@ def decide(
         else:
             cancellation = (p_up - p_down) / total_activity
             raw_prob = 0.5 + (weighted_avg - 0.5) * abs(cancellation)
+    elif combine_mode == "logodds_debias":
+        # Log-odds combine with per-signal structural-offset removal
+        # (2026-12-13 A/B candidate; live callers do not pass biases yet).
+        # Biases are expanding trailing logit means — see
+        # expanding_logit_biases(). Missing bias = 0 (no centering).
+        acc = 0.0
+        for k, v in probs.items():
+            if v is not None and k in w:
+                acc += w[k] * (_logit(v) - (combine_biases or {}).get(k, 0.0))
+        raw_prob = 1.0 / (1.0 + math.exp(-acc / active_w))
     else:
         raw_prob = weighted_avg
 
@@ -350,18 +382,20 @@ def decide(
         agreement=agreement,
         trade_blocked=trade_blocked,
     )
+    def _or(v):
+        return 0.5 if v is None else v
     return Decision(
-        model_prob=probs["model"] or 0.5,
-        ta_prob=probs.get("ta") or 0.5,
-        vol_prob=probs.get("volatility") or 0.5,
-        flow_prob=probs.get("flow") or 0.5,
-        news_prob=probs.get("news") or 0.5,
-        intermarket_prob=probs.get("intermarket") or 0.5,
+        model_prob=_or(probs["model"]),
+        ta_prob=_or(probs.get("ta")),
+        vol_prob=_or(probs.get("volatility")),
+        flow_prob=_or(probs.get("flow")),
+        news_prob=_or(probs.get("news")),
+        intermarket_prob=_or(probs.get("intermarket")),
         econ_event_prob=0.50,
-        macro_prob=probs.get("macro") or 0.5,
-        fundamental_prob=probs.get("fundamental") or 0.5,
-        intraday_prob=probs.get("intraday") or 0.5,
-        futures_prob=probs.get("futures") or 0.5,
+        macro_prob=_or(probs.get("macro")),
+        fundamental_prob=_or(probs.get("fundamental")),
+        intraday_prob=_or(probs.get("intraday")),
+        futures_prob=_or(probs.get("futures")),
         raw_prob=raw_prob,
         final_prob=final,
         combine_mode=combine_mode,

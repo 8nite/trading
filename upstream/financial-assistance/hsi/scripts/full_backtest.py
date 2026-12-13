@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from hsi.config import load_settings
-from hsi.decision import decide
+from hsi.decision import _cap_model, decide, expanding_logit_biases, ta_to_prob
 from hsi.economic_calendar import check_event_gate
 from hsi.features import FEATURE_COLS, HORIZONS, build_features_multi
 from hsi.fundamental import analyze as fundamental_analyze
@@ -213,6 +213,7 @@ def run_backtest(
     leverage: float = 50.0,
     conviction_gate: bool = False,
     usdcnh_history: "pd.Series | None" = None,
+    combine_mode: str = "weighted",
 ) -> tuple[list[dict], list[dict]]:
     """Run the full-mimic backtest. Returns (signal_log, trade_log)."""
     closes, date_list = _closes_from(hsi_df)
@@ -271,6 +272,7 @@ def run_backtest(
     signal_log: list[dict] = []
     trade_log: list[dict] = []
     open_positions: list[dict] = []
+    probs_history: list[dict] = []  # per-day probs as decide() sees them (biases input)
 
     model = None
     mm = None
@@ -390,6 +392,17 @@ def run_backtest(
         has_high = any(e.importance.name == "HIGH" for e in event_gate.upcoming_24h)
 
         # ── Decision ───────────────────────────────────────────────────
+        # Mirror decide()'s internal prob conversions so de-bias history
+        # matches what the combiner actually sees (backtest has no
+        # intraday/futures/vol/flow/news factors).
+        today_probs = {
+            "model": _cap_model(model_prob, model_cap) if model_prob is not None else None,
+            "ta": ta_to_prob(ta_overall) if ta_overall is not None else None,
+            "macro": macro_prob,
+            "fundamental": fundamental_prob,
+            "intermarket": intermarket_prob,
+        }
+        biases = expanding_logit_biases(probs_history) if combine_mode == "logodds_debias" else None
         decision = decide(
             model_prob=model_prob,
             ta_overall=ta_overall,
@@ -409,7 +422,10 @@ def run_backtest(
             call_threshold=call_threshold,
             put_threshold=put_threshold,
             model_cap=model_cap,
+            combine_mode=combine_mode,
+            combine_biases=biases,
         )
+        probs_history.append(today_probs)
 
         final_prob = decision.final_prob
         direction = decision.direction
@@ -878,6 +894,9 @@ def main() -> int:
                     help="option→underlying PnL conversion multiplier (default: 50)")
     ap.add_argument("--conviction-gate", action="store_true",
                     help="enable conviction gate (default: OFF in backtest)")
+    ap.add_argument("--combine", default="weighted",
+                    choices=["weighted", "relative", "logodds_debias"],
+                    help="decision combine mode (default: weighted = legacy backtest)")
     ap.add_argument("--verify-date", type=str, default=None,
                     help="run single-date verification: compare backtest vs live-style path (YYYY-MM-DD)")
     args = ap.parse_args()
@@ -945,6 +964,7 @@ def main() -> int:
         leverage=args.leverage,
         conviction_gate=args.conviction_gate,
         usdcnh_history=usdcnh_history,
+        combine_mode=args.combine,
     )
 
     report_results(signals, trades)
