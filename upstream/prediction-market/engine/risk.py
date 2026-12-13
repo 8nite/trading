@@ -63,6 +63,7 @@ import time
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from engine.config import config
+from engine.execution import taker_fee_usd as _taker_fee_usd
 
 logger = logging.getLogger(__name__)
 
@@ -355,7 +356,17 @@ class RiskManager:
                 bid = None
         if fair_heavy is not None and bid is not None:
             try:
-                return float(fair_heavy) >= float(bid)
+                # Fee-aware (v2_live): selling realizes bid - fee, so the
+                # ban holds whenever fair still beats the NET exit price.
+                # Dec-12: trims were gross-neutral fee burn (~$49/d).
+                margin = 0.0
+                if str(getattr(config, "ENGINE_FEE_MODEL", "legacy") or "legacy"
+                       ).strip().lower() == "v2_live":
+                    margin = _taker_fee_usd(
+                        float(bid), 1.0,
+                        rate=float(getattr(config, "ENGINE_FEE_RATE", 1.0)),
+                    ) * 100.0
+                return float(fair_heavy) >= float(bid) - margin
             except (TypeError, ValueError):
                 pass
         return self.favoured_side(window_id) == heavy_side

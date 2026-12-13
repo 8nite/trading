@@ -389,6 +389,44 @@ class TestDirectionalMicroBets:
         strat2.tick(now=1_000.0)
         assert [o for o in broker.orders if o.kind == "TAKER"]
 
+    def test_taker_edge_is_net_of_v2_fee(self, strategy_module, monkeypatch):
+        # Dec-12 attribution: realized gross edge ~= 0 while the V2 fee
+        # (1.73c/sh) was the whole bleed. Under v2_live the hurdle is NET:
+        # fair 62.5 vs ask 52 = 10.5 gross, ~8.75 net -> blocked.
+        monkeypatch.setattr(strategy_module.config, "ENGINE_FEE_MODEL", "v2_live")
+        monkeypatch.setattr(strategy_module.config, "ENGINE_FEE_RATE", 1.0)
+        broker, strat = self._mk(strategy_module, fair_c=62.5, mid_c=50)
+        strat.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"] == []
+        broker2, strat2 = self._mk(strategy_module, fair_c=65.0, mid_c=50)
+        strat2.tick(now=1_000.0)
+        assert [o for o in broker2.orders if o.kind == "TAKER"]
+
+    def test_fair_shrinkage_toward_mid_deflates_thin_edge(self, strategy_module):
+        # Only K of the model's disagreement with the (calibrated) mid
+        # counts: fair 62/mid 50 shrinks to 56 at K=0.5 -> edge 4 < 10.
+        broker, strat = self._mk(strategy_module, fair_c=62.0, mid_c=50)
+        strat.fair_shrink_k_override = 0.5
+        strat.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"] == []
+        broker2, strat2 = self._mk(strategy_module, fair_c=80.0, mid_c=50)
+        strat2.fair_shrink_k_override = 0.5
+        strat2.tick(now=1_000.0)
+        assert [o for o in broker2.orders if o.kind == "TAKER"]
+
+    def test_taker_min_elapsed_blocks_window_open(self, strategy_module):
+        # First-10% entries were the gross-negative bucket (spot_distance
+        # ~0 at open): with frac=0.1 a 3.3%-elapsed tick stays quiet.
+        broker, strat = self._mk(strategy_module, fair_c=62.0, mid_c=50)
+        strat.taker_min_elapsed_frac_override = 0.1
+        strat._registry_snapshot = lambda: {
+            W: {"id": W, "status": "ACTIVE", "window_start": 1_000.0,
+                "window_end": 1_300.0, "up_token": UP, "down_token": DOWN}}
+        strat.tick(now=1_010.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"] == []
+        strat.tick(now=1_100.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"]
+
     def test_taker_blocked_above_price_ceiling(self, strategy_module):
         # fair 80 vs mid 50 → take_level 52? no: force a high ask. Books at
         # mid 72 (ask 74 > 60 ceiling) with fair 85 → edge fires but the

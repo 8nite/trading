@@ -72,6 +72,13 @@ BARE_ALIAS_TO_KEY = {
     # taker entry price floor: post-TWAP-parity longshot bands (<45c) bleed
     "TAKER_MIN_PRICE_CENTS": "ENGINE_TAKER_MIN_PRICE_CENTS",
     "BOOK_MAX_AGE_S": "ENGINE_BOOK_MAX_AGE_S",
+    # Dec-12 attribution: model fair is overconfident vs market mid (gross
+    # edge ~0 in 45-61c, claimed 10-30c edges anti-predict). Shrinkage keeps
+    # only this fraction of |fair - mid| before the edge gate.
+    "FAIR_SHRINK_K": "ENGINE_FAIR_SHRINK_K",
+    # No taker entries in the first fraction of a window (open-print noise:
+    # spot_distance ~0 at open, early entries were the gross-negative bucket).
+    "TAKER_MIN_ELAPSED_FRAC": "ENGINE_TAKER_MIN_ELAPSED_FRAC",
     "PAPER_MIRROR_LIVE": "ENGINE_PAPER_MIRROR_LIVE",
     # MiroFish paper advisor (ingest token deliberately excluded)
     "MIROFISH_MODE": "ENGINE_MIROFISH_MODE",
@@ -88,7 +95,7 @@ BARE_ALIAS_TO_KEY.update({k: k for k in (
     "ENGINE_MAX_SINGLE_ORDER_SHARES", "ENGINE_ENABLE_MAKER",
     "ENGINE_MAX_TAKER_PER_WINDOW", "ENGINE_TAKER_CUTOFF_S",
     "ENGINE_TAKER_MAX_PRICE_CENTS", "ENGINE_TAKER_MIN_PRICE_CENTS",
-    "ENGINE_BOOK_MAX_AGE_S",
+    "ENGINE_BOOK_MAX_AGE_S", "ENGINE_FAIR_SHRINK_K", "ENGINE_TAKER_MIN_ELAPSED_FRAC",
     "ENGINE_PAPER_MIRROR_LIVE", "ENGINE_MIROFISH_MODE", "ENGINE_MIROFISH_MAX_AGE_S",
     "ENGINE_MIROFISH_MAX_DELTA_CENTS", "ENGINE_MIROFISH_MIN_CONFIDENCE")})
 
@@ -180,6 +187,15 @@ class Config:
         # takers are systematically overpaid. 0 keeps legacy behavior.
         self.ENGINE_TAKER_MIN_PRICE_CENTS = int(
             _env("ENGINE_TAKER_MIN_PRICE_CENTS", 0))
+        # Fair shrinkage toward the book mid for taker candidates (1.0 =
+        # legacy raw fair). Dec-12 scored sample: win% ~= price in every
+        # 45-61c band (gross edge ~0) while claimed edges >=10c fired —
+        # the disagreement is overconfidence, so only K of it counts.
+        self.ENGINE_FAIR_SHRINK_K = float(_env("ENGINE_FAIR_SHRINK_K", 1.0))
+        # Minimum elapsed fraction of the window before a taker may enter
+        # (0 = legacy no gate). Dec-12: first-10% entries gross -0.96c/sh.
+        self.ENGINE_TAKER_MIN_ELAPSED_FRAC = float(
+            _env("ENGINE_TAKER_MIN_ELAPSED_FRAC", 0.0))
         # Real fills need fresh quotes. Production CLOB books carry a local
         # received_ts; older/injected books without it keep legacy behavior.
         self.ENGINE_BOOK_MAX_AGE_S = float(

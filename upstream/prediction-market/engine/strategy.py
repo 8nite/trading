@@ -26,6 +26,12 @@ strategy hedge leg double-fired on the same residual):
     ENGINE_EDGE_THRESHOLD_CENTS`` (default 10¢, boundary inclusive) as a
     small TAKER toward the fair side: buy the UP token when fair_P(Up)
     exceeds the UP ask, else buy the DOWN token (or its complement book).
+    Since v4.63 the fair in that test is shrunk toward the book mid
+    (``ENGINE_FAIR_SHRINK_K``) and the edge is net of the V2 fee under
+    ``ENGINE_FEE_MODEL=v2_live`` — the Dec-12 attribution measured the
+    raw model's gross edge at ~0 with fees as the entire bleed. The same
+    candidate feeds paper, mirror, and live parity intents, so the gates
+    are identical in every lane; live caps only bind stricter on top.
     Mid-based edges are diagnostics only — entries pay the ask, so gating
     on the mid overstates edge by half the spread. Sub-threshold edges
     never trade. Entries above
@@ -78,6 +84,7 @@ from engine.config import config
 # enforcement MUST agree on what "crossed own pair" means.
 from engine.execution import (economic_up_view as _economic_up_view,
                               locked_loss_pair as _locked_loss_pair,
+                              taker_fee_usd as _taker_fee_usd,
                               _default_quote_provider as _book_quote_provider)
 
 logger = logging.getLogger(__name__)
@@ -226,6 +233,8 @@ class StrategyEngine:
         self.taker_cutoff_override: Optional[float] = None
         self.taker_max_price_override: Optional[int] = None
         self.taker_min_price_override: Optional[int] = None
+        self.fair_shrink_k_override: Optional[float] = None
+        self.taker_min_elapsed_frac_override: Optional[float] = None
         self.taker_size_tiers_override = None
         # window_id -> taker micro-bets submitted (per-window chase cap)
         self._taker_counts: Dict[str, int] = {}
@@ -284,6 +293,53 @@ class StrategyEngine:
             return max(0, min(99, int(config.ENGINE_TAKER_MIN_PRICE_CENTS)))
         except AttributeError:            # pre-floor config snapshot
             return TAKER_MIN_PRICE_CENTS
+
+    @property
+    def fair_shrink_k(self) -> float:
+        """Fraction of |fair - mid| counted as edge (1.0 = legacy raw fair)."""
+        if self.fair_shrink_k_override is not None:
+            return max(0.0, min(1.0, float(self.fair_shrink_k_override)))
+        try:
+            return max(0.0, min(1.0, float(config.ENGINE_FAIR_SHRINK_K)))
+        except AttributeError:            # pre-shrinkage config snapshot
+            return 1.0
+
+    @property
+    def taker_min_elapsed_frac(self) -> float:
+        """Earliest taker entry as a fraction of window elapsed (0 = off)."""
+        if self.taker_min_elapsed_frac_override is not None:
+            return max(0.0, float(self.taker_min_elapsed_frac_override))
+        try:
+            return max(0.0, float(config.ENGINE_TAKER_MIN_ELAPSED_FRAC))
+        except AttributeError:            # pre-gate config snapshot
+            return 0.0
+
+    def _fee_cents_per_share(self, price_cents: float) -> float:
+        """Venue taker fee in cents/share at a price (v2_live schedule only).
+
+        Fee-net gating is part of the real-money economics: under the legacy
+        fee model the historical surface is unchanged, under v2_live the
+        edge hurdle is net of the fee actually charged on the fill.
+        """
+        if str(getattr(config, "ENGINE_FEE_MODEL", "legacy") or "legacy"
+               ).strip().lower() != "v2_live":
+            return 0.0
+        rate = float(getattr(config, "ENGINE_FEE_RATE", 1.0))
+        return _taker_fee_usd(float(price_cents), 1.0, rate=rate) * 100.0
+
+    def _shrunk_fair_cents(self, fair_cents: float, q: Dict[str, Any]) -> float:
+        """Fair shrunk toward the side's book mid (50 when one-sided).
+
+        The market mid is the calibrated anchor; the model only earns the
+        fraction K of its disagreement with it. K=1 returns the raw fair.
+        """
+        k = self.fair_shrink_k
+        if k >= 1.0:
+            return float(fair_cents)
+        bid, ask = q.get("best_bid"), q.get("best_ask")
+        mid = ((float(bid) + float(ask)) / 2.0
+               if bid is not None and ask is not None else 50.0)
+        return mid + k * (float(fair_cents) - mid)
 
     @property
     def taker_size_tiers(self):
@@ -568,11 +624,17 @@ class StrategyEngine:
             reverse=True,
         )
         candidates: List[Tuple[float, str, dict, Optional[int], Optional[int]]] = []
+        side_adj: Dict[str, float] = {}
         up_q = quotes.get("up_token") or {}
         dn_q = quotes.get("down_token") or {}
-        for side_key, fair_cents, q in (
+        for side_key, raw_fair_cents, q in (
                 ("up_token", p_up * 100.0, up_q),
                 ("down_token", p_down * 100.0, dn_q)):
+            # Gate on the shrinkage-adjusted fair, net of the venue fee:
+            # raw model disagreement with the market is overconfidence
+            # (Dec-12: gross edge ~0 across bands, fees = the whole bleed).
+            fair_cents = self._shrunk_fair_cents(raw_fair_cents, q)
+            side_adj[side_key] = fair_cents
             best_ask = q.get("best_ask")
             if best_ask is None:
                 continue
@@ -589,7 +651,8 @@ class StrategyEngine:
                         if float(walk.get("shortfall") or 0.0) > 1e-9:
                             continue
                         vwap = float(walk["avg_cents"])
-                        vwap_edge = fair_cents - vwap
+                        vwap_edge = (fair_cents - vwap
+                                     - self._fee_cents_per_share(vwap))
                         if vwap_edge < threshold:
                             continue
                         if sz > DEFAULT_SIZE_SHARES \
@@ -602,13 +665,15 @@ class StrategyEngine:
             if picked is not None:
                 candidates.append(picked)
             else:
-                candidates.append((fair_cents - float(best_ask),
+                candidates.append((fair_cents - float(best_ask)
+                                   - self._fee_cents_per_share(float(best_ask)),
                                    side_key, q, int(best_ask), None))
         if not candidates:
             return None
         edge, side_key, _q, take_level, planned_size = max(
             candidates, key=lambda c: c[0])
-        fair_cents = p_up * 100.0 if side_key == "up_token" else p_down * 100.0
+        fair_cents = side_adj.get(
+            side_key, p_up * 100.0 if side_key == "up_token" else p_down * 100.0)
         return {"edge_cents": edge, "side_key": side_key,
                 "take_level": take_level, "fair_cents": fair_cents,
                 "planned_size": planned_size}
@@ -636,6 +701,18 @@ class StrategyEngine:
             remaining = None
         if remaining is not None and remaining < self.taker_cutoff_s:
             return "expiry_cutoff"
+        if self.taker_min_elapsed_frac > 0:
+            try:
+                start = rec.get("window_start")
+                if start is None:
+                    start = float(str(window_id).rsplit("-", 1)[1])
+                start_f, end_f = float(start), float(end)
+                if end_f > start_f and (
+                        (float(now) - start_f) / (end_f - start_f)
+                        < self.taker_min_elapsed_frac):
+                    return "too_early"
+            except (TypeError, ValueError, IndexError, AttributeError, NameError):
+                pass
         if self._taker_counts.get(str(window_id), 0) \
                 >= self.max_taker_per_window:
             return "taker_cap"

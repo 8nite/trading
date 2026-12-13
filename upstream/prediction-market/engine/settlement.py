@@ -720,8 +720,8 @@ class SettlementWorker:
                        f"settled {wid} from STALE cached spot ticks "
                        f"(twap={resolved['twap']:.2f}); feed was not live "
                        f"at endDate")
-        logger.info("settled %s outcome=%s twap=%.2f credited=%.2f",
-                    wid, outcome, resolved["twap"], credited)
+        logger.info("settled %s outcome=%s twap=%s credited=%.2f",
+                    wid, outcome, twap_txt, credited)
         return outcome
 
     # -- degradation events ---------------------------------------------------

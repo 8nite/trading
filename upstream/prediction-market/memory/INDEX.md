@@ -3,7 +3,7 @@ title: Prediction Market — Memory Index
 date_modified: 2026-12-10
 tags: [index, polymarket, paper-trading, engine]
 status: active
-related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10, equity-daily-retention-2026-12-10]
+related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10, health-check-2026-12-12, health-check-2026-12-13, equity-daily-retention-2026-12-10]
 ---
 
 # Prediction Market — Memory Index
@@ -46,6 +46,8 @@ Live at https://polymarket.nexvision.cc (k8s ns `trading`, svc `polymarket`).
 | Health check 2026-12-03 (floor working, bleed −$112/d, no deploy) | `health-check-2026-12-03.md` |
 | Health check 2026-12-08 (55–60c −9.4c leak → ceiling 54 staged, predictor model fixed) | `health-check-2026-12-08.md` |
 | Health check 2026-12-10 (Gate-1 GREEN 8.44d, ceiling 54 reversed, bleed −$140/d) | `health-check-2026-12-10.md` |
+| Health check 2026-12-12 (gross edge ≈0, bleed = fees; v4.63-fee-net fix staged+pushed, operator apply pending; /windows wedge incident) | `health-check-2026-12-12.md` |
+| Health check 2026-12-13 (engine healthy; v4.63+v4.64 applied same day — tape floor 50c live, zero fills first 19m; bleed ~−$46/d pre-fix; HK tunnel holding, direct :8888 still dead) | `health-check-2026-12-13.md` |
 | Pilot creds setup + auth-check scripts | `../scripts/pilot_creds_setup.py`, `../scripts/pilot_auth_check.py` |
 
 ## Gotchas (do not rediscover)

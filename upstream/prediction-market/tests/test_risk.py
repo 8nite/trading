@@ -239,6 +239,25 @@ class TestCutRiskTrims:
         assert all((e.get("meta") or {}).get("technique") == "trim"
                    for e in cuts)
 
+    def test_trim_ban_is_fee_aware_under_v2_live(self, risk_module, monkeypatch):
+        # Book bid 48; V2 fee@48 = 1.75c -> net exit 46.25. Fair 47 < bid
+        # (legacy trims) but >= net exit (v2_live bans: selling nets less
+        # than holding is worth). Dec-12 trims were gross-neutral fee burn.
+        rm, broker = self._rm_with_inventory(risk_module, up=30, down=0,
+                                             trigger=0.01)
+        rm._fair_source = lambda wid: {"p_up": 0.47}
+        rm.tape = broker.tape
+        rm.evaluate(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TRIM"]
+        monkeypatch.setattr(risk_module.config, "ENGINE_FEE_MODEL", "v2_live")
+        monkeypatch.setattr(risk_module.config, "ENGINE_FEE_RATE", 1.0)
+        rm2, broker2 = self._rm_with_inventory(risk_module, up=30, down=0,
+                                               trigger=0.01)
+        rm2._fair_source = lambda wid: {"p_up": 0.47}
+        rm2.tape = broker2.tape
+        rm2.evaluate(now=1_000.0)
+        assert not [o for o in broker2.orders if o.kind == "TRIM"]
+
     def test_trim_fires_when_no_fair_signal(self, risk_module):
         # No fair source at all → degrade to trimming as before.
         rm, broker = self._rm_with_inventory(risk_module, up=30, down=0,
