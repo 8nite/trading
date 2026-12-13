@@ -105,7 +105,7 @@ done when it is **live and verified**. After every code fix or UI change:
 - **Static IPv4**: `18.166.252.24` (Country: HK, City: Hong Kong)
 - **SSH Access**: `ssh -i .opencode-aws.pem ubuntu@18.166.252.24`
 - **Proxy Port**: TCP `8888` (Tinyproxy HTTP/CONNECT tunnel)
-- **Firewall Restriction**: Allowed only from k8s node `172.93.53.224/32` and local host `74.12.32.136/32`.
+- **Firewall Restriction**: port 8888 allow-listed for k8s node `172.93.53.224/32` + current host `184.146.79.166/32` (Lightsail firewall + Tinyproxy `Allow`). Host IP rotated `74.12.32.136 → 184.146.79.166` on 2026-12-08; permanent fix applied 2026-12-13 (new provisioner key created via root console, creds in k8s Secret `trading/aws-provisioner/credentials` via vault wrapper, firewall + Tinyproxy updated, SSH-tunnel workaround removed). If the host IP rotates again, re-allow-list the new /32 the same way. See `memory/mirofish-polymarket-proxy-outage-2026-12-08.md` (Resolution section).
 - **Egress Proxy URL**: `http://18.166.252.24:8888`
 
 ## Polymarket Egress Rule (MANDATORY & NON-NEGOTIABLE)
