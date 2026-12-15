@@ -104,6 +104,11 @@ of the daily briefs.
 - [[hsi-iv-gate-taxonomy-fix-2026-12-08]] — `IV_EXTREME` restored to
   `SKIP_TAXONOMY` (61 historical IV blocks misfiled as OTHER, history kept
   immutable) + regression test + README horizons correction.
+- [[hsi-health-check-2026-12-15]] — watcher bleed guard (step down on negative
+  window net; budget file metrics refresh on HOLD — was stale 25d at +259),
+  MIROFISH_BLOCK taxonomy requires directional row (79 no-edge mislabels),
+  two wall-clock time-bomb tests pinned; conviction gate 0.15 judged correct
+  (only 2 s1 trades lifetime, both conf>0.18 wins); 155 pytest green.
 - [[hsi-health-check-2026-12-10]] — monitor positions-fetch retry
   (transient OpenD blip no longer kills a 15-min stop window),
   MiroFish `max_age_hours` 20→26 (afternoon sessions were always stale),
