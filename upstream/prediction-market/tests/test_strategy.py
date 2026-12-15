@@ -621,6 +621,43 @@ class TestCompleteSetArb:
             (48 + 50) / 100.0 * size
             + taker_fee_usd(48, size) + taker_fee_usd(50, size))
 
+    def test_mint_legs_fill_immediately_not_resting(self, strategy_module):
+        # Dec-15: resting MINT legs filled asymmetrically live (the loser
+        # leg fills, the winner leg's limit is left behind) — 6/6 broken
+        # legs lost. Legs must cross now, both-or-none per book depth.
+        books = {UP: (47, 48), DOWN: (49, 50)}
+        broker = PaperBroker(cash=10_000.0,
+                             quote_provider=_book_map(books),
+                             window_lookup=_window_registry())
+        strat = self._strat(strategy_module, broker, books)
+        strat._registry_snapshot = lambda: {
+            W: {"id": W, "status": "ACTIVE",
+                "up_token": UP, "down_token": DOWN}}
+        before = broker.cash
+        strat.tick(now=1_000.0)
+        legs = [o for o in broker.orders if o.kind == "MINT"]
+        assert len(legs) == 2
+        assert all(o.status == "FILLED" for o in legs)   # no match() needed
+        from engine.execution import taker_fee_usd
+        assert before - broker.cash == pytest.approx(
+            (48 + 50) / 100.0 * 5
+            + taker_fee_usd(48, 5) + taker_fee_usd(50, 5))
+
+    def test_mint_gate_is_fee_net_under_v2_live(self, strategy_module,
+                                                monkeypatch):
+        # Σ=98 passed the legacy signal but the ~3.5c/sh pair fee eats the
+        # whole 2c gross edge: net-negative set. Under v2_live, blocked.
+        monkeypatch.setattr(strategy_module.config, "ENGINE_FEE_MODEL",
+                            "v2_live")
+        monkeypatch.setattr(strategy_module.config, "ENGINE_FEE_RATE", 1.0)
+        broker, strat = self._mk(strategy_module, 47, 48, 49, 50)
+        strat.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "MINT"] == []
+        # Control: Σ=85 clears fees + buffer comfortably -> mints.
+        broker2, strat2 = self._mk(strategy_module, 39, 40, 44, 45)
+        strat2.tick(now=1_000.0)
+        assert [o for o in broker2.orders if o.kind == "MINT"]
+
 
 class TestExecutableEdge:
     """Executable-edge gate: entries pay the ask, so the mid must never
@@ -657,3 +694,30 @@ class TestExecutableEdge:
         strat.tick(now=1_000.0)
         takers = [o for o in broker.orders if o.kind == "TAKER"]
         assert takers and all(o.size == 10 for o in takers)
+
+    def test_one_sided_book_cannot_manufacture_phantom_edge(
+            self, strategy_module):
+        # Dec-15 live tape: decided window, DOWN book one-sided (ask 1c,
+        # no bid >=1c). Anchoring the shrink mid at phantom-50 made the
+        # shrunk DOWN fair ~25c vs a 1c ask — a fake 24c edge on a token
+        # the model itself prices at ~1c. Anchor at the ask instead.
+        books = {UP: (98, 99), DOWN: (None, 1)}
+        broker, strat = self._mk(strategy_module, 99.0, books)
+        strat.fair_shrink_k_override = 0.5
+        strat.tick(now=1_000.0)
+        assert [o for o in broker.orders if o.kind == "TAKER"] == []
+
+    def test_price_skip_tape_emits_once_per_window(self, strategy_module):
+        # Floor skips fired every tick live (430 rows/33min), flooding the
+        # bounded tape ring. Attribution stays, repetition goes.
+        books = {UP: (20, 22), DOWN: (76, 80)}
+        broker, strat = self._mk(strategy_module, 46.0, books)
+        strat.taker_min_price_override = 45
+        before = len([e for e in strat.tape.snapshot()
+                      if (e.get("meta") or {}).get("technique")
+                      == "price_floor"])   # tape buffer is process-shared
+        strat.tick(now=1_000.0)
+        strat.tick(now=1_005.0)
+        skips = [e for e in strat.tape.snapshot()
+                 if (e.get("meta") or {}).get("technique") == "price_floor"]
+        assert len(skips) - before == 1

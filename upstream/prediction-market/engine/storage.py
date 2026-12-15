@@ -470,12 +470,41 @@ class EngineRepository:
 
     # -- schema ---------------------------------------------------------------
 
+    # Process-wide schema cache, keyed (path, dev, ino): the old per-thread
+    # TLS flag made EVERY new request thread re-run the full _SCHEMA
+    # executescript + ALTERs + commit against the writer (Werkzeug spawns
+    # a thread per connection) — a cold /mirror/status took >20s live.
+    _schema_cache: set = set()
+    _schema_cache_lock = threading.Lock()
+
+    def _schema_key(self):
+        try:
+            st = os.stat(self.db_path)
+            return (self.db_path, st.st_dev, st.st_ino)
+        except OSError:
+            return (self.db_path, 0, 0)
+
     def ensure_schema(self) -> None:
         """Create missing engine_* tables/indexes and enable WAL."""
+        with EngineRepository._schema_cache_lock:
+            if self._schema_key() in EngineRepository._schema_cache:
+                con = self._connect()
+                # Sentinel probe: a recycled inode after rm+recreate must
+                # not skip schema creation on an empty file.
+                row = con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' "
+                    "AND name='engine_fills'").fetchone()
+                if row is not None:
+                    return
         with self._lock:
             con = self._connect()
-            if getattr(self._tls(), "schema_done", None) == self.db_path:
-                return
+            with EngineRepository._schema_cache_lock:
+                if self._schema_key() in EngineRepository._schema_cache:
+                    row = con.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='engine_fills'").fetchone()
+                    if row is not None:
+                        return
             con.executescript(_SCHEMA)
             con.execute(_FILL_DEDUPE_INDEX)   # added post-round-1; idempotent
             # Migrate pre-existing DBs that lack the open-reference columns
@@ -493,7 +522,8 @@ class EngineRepository:
                 except Exception:  # noqa: BLE001 — column already exists
                     pass
             con.commit()
-            self._tls().schema_done = self.db_path
+            with EngineRepository._schema_cache_lock:
+                EngineRepository._schema_cache.add(self._schema_key())
 
     def query(self, sql: str, params: tuple = ()) -> List[sqlite3.Row]:
         with self._lock:

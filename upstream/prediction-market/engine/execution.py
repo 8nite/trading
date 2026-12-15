@@ -110,11 +110,13 @@ class Rejected(Exception):
 #: behind maker chatter (fix-self-crossing-quote-loop).
 RISK_ORDER_KINDS = frozenset({"TRIM", "HEDGE"})
 
-#: Order kinds that lift the quote instead of resting it. TAKER fills
-#: immediately by construction; TRIM/MINT/HEDGE legs are submitted at the
-#: touch (sell at the bid, buy at the ask) to exit now, so they pay the
-#: taker schedule even though they rest for one match pass in the paper
-#: broker. Only pure MAKER quotes rest passively and fill free.
+#: Order kinds that lift the quote instead of resting it. TAKER/MINT fill
+#: immediately by construction (MINT legs resting produced adversely
+#: selected broken sets live: 6/6 unfilled-partner legs lost, Dec-15);
+#: TRIM/HEDGE legs are submitted at the touch (sell at the bid, buy at
+#: the ask) to exit now, so they pay the taker schedule even though they
+#: rest for one match pass in the paper broker. Only pure MAKER quotes
+#: rest passively and fill free.
 TAKER_FEE_KINDS = frozenset({"TAKER", "TRIM", "MINT", "HEDGE"})
 
 
@@ -668,8 +670,8 @@ class PaperBroker:
                 cand_view = economic_up_view(token_id, side, price_cents,
                                              self._down_token_for(window_id))
                 for existing in self.open_orders(str(window_id)):
-                    if kind == "TAKER" or existing.kind == "TAKER":
-                        continue    # takers never rest; no resting pair forms
+                    if kind in ("TAKER", "MINT") or existing.kind == "TAKER":
+                        continue    # immediate kinds never rest; no pair forms
                     exist_view = self._pair_view(window_id, existing.token_id,
                                                  existing.side,
                                                  existing.price_cents,
@@ -687,7 +689,7 @@ class PaperBroker:
                             f"@{existing.price_cents}¢); cancel-then-place "
                             f"is required (anti-self-cross guard)")
 
-                if kind == "TAKER":
+                if kind in ("TAKER", "MINT"):
                     raw_quote = self.quotes_for(token_id)
                     quote = self._effective_quote(token_id, raw_quote)
                     walk = self._walk_quote(quote, side, size, price_cents)
@@ -699,15 +701,15 @@ class PaperBroker:
                                         quote=quote, walk=walk)
                     if quote.get("stale"):
                         raise Rejected(
-                            f"TAKER {side} rejected: stale book "
+                            f"{kind} {side} rejected: stale book "
                             f"age={quote.get('book_age_s')}s")
                     if not walk or not walk.get("taken"):
                         raise Rejected(
-                            f"TAKER {side} has no executable depth within "
+                            f"{kind} {side} has no executable depth within "
                             f"limit {price_cents}c (book: {quote})")
                     if float(walk.get("shortfall") or 0.0) > 1e-9:
                         raise Rejected(
-                            f"TAKER {side} {size} cumulative depth shortfall "
+                            f"{kind} {side} {size} cumulative depth shortfall "
                             f"{float(walk['shortfall']):g} shares")
                     level = float(walk["avg_cents"])
                     self._validate_funds(side, level, size)

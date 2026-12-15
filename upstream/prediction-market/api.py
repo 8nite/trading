@@ -655,9 +655,24 @@ def get_engine_summary():
 
 @app.route('/api/engine/windows', methods=['GET'])
 def get_engine_windows():
-    """Window registry snapshot (VAL-API-004 countdown consistency)."""
-    snap = _engine_snapshot()
-    wins = sorted(snap.get("windows") or [], key=lambda w: str(w.get("id")))
+    """Window registry snapshot (VAL-API-004 countdown consistency).
+
+    Windows-only build (Dec-15): the full state payload deep-copies the
+    fills ledger + fair history — one /windows probe froze the strategy
+    loop ~75s live (Dec-12 incident). Rows come from the same
+    _window_api_record builder build_state_payload uses, so the wire
+    shape is unchanged; only the unrelated snapshot sections are skipped.
+    """
+    try:
+        from engine.appwiring import _window_api_record
+        from engine.state import get_state
+        state = get_state()
+        wins = [_window_api_record(rec, books=state.books_snapshot())
+                for rec in state.windows_snapshot().values()]
+    except Exception as e:              # noqa: BLE001 — degrade, never 500
+        logging.warning("engine windows unavailable: %s", e)
+        wins = []
+    wins = sorted(wins, key=lambda w: str(w.get("id")))
     return jsonify({"windows": wins, "count": len(wins),
                     "ts": time.time()})
 

@@ -238,6 +238,10 @@ class StrategyEngine:
         self.taker_size_tiers_override = None
         # window_id -> taker micro-bets submitted (per-window chase cap)
         self._taker_counts: Dict[str, int] = {}
+        # (window_id, reason) already taped — skip rows fire every tick
+        # (430 in 33min live, flooding the bounded tape ring); once per
+        # window per reason keeps attribution without the flood.
+        self._skip_taped: set = set()
 
     # -- live-config accessors (read at call time, never cached) ----------
 
@@ -337,8 +341,14 @@ class StrategyEngine:
         if k >= 1.0:
             return float(fair_cents)
         bid, ask = q.get("best_bid"), q.get("best_ask")
-        mid = ((float(bid) + float(ask)) / 2.0
-               if bid is not None and ask is not None else 50.0)
+        if bid is not None and ask is not None:
+            mid = (float(bid) + float(ask)) / 2.0
+        elif ask is not None:
+            mid = float(ask)      # one-sided book: anchor at the ask,
+        elif bid is not None:     # never phantom-50 (Dec-15: @1c edge 48.8c)
+            mid = float(bid)
+        else:
+            mid = 50.0
         return mid + k * (float(fair_cents) - mid)
 
     @property
@@ -370,6 +380,7 @@ class StrategyEngine:
         for wid in list(self._taker_counts):
             if wid in settled:
                 del self._taker_counts[wid]
+        self._skip_taped = {k for k in self._skip_taped if k[0] not in settled}
 
     @property
     def maker_size(self) -> int:
@@ -751,7 +762,9 @@ class StrategyEngine:
         baseline_reason = self._microbet_block_reason(
             window_id, baseline, rec, now)
         baseline_ok = baseline_reason is None
-        if baseline_reason == "price_cap":
+        skip_key = (str(window_id), baseline_reason)
+        if baseline_reason == "price_cap" and skip_key not in self._skip_taped:
+            self._skip_taped.add(skip_key)
             # Preserve the existing baseline price-cap attribution.
             try:
                 self.tape.append({
@@ -768,7 +781,9 @@ class StrategyEngine:
                 })
             except Exception:  # noqa: BLE001
                 pass
-        elif baseline_reason == "price_floor":
+        elif baseline_reason == "price_floor" \
+                and skip_key not in self._skip_taped:
+            self._skip_taped.add(skip_key)
             # Symmetric to price_cap: attribute the sub-floor skip so the
             # longshot bleed is visible on the tape.
             try:
@@ -947,7 +962,17 @@ class StrategyEngine:
 
         out: List[Any] = []
 
-        if mint_signal(up_q.get("best_ask"), dn_q.get("best_ask")):
+        # Fee-net gate (Dec-15): the Σ≤98 signal ignored the ~3.5¢/sh pair
+        # fee at mid prices, so Σ97-98 sets printed ≈0/negative after fees.
+        # Require the post-fee edge to still clear the buffer (0 under the
+        # legacy fee model — historical surface unchanged).
+        mint_fees_c = 0.0
+        if up_q.get("best_ask") is not None and dn_q.get("best_ask") is not None:
+            mint_fees_c = (self._fee_cents_per_share(float(up_q["best_ask"]))
+                           + self._fee_cents_per_share(float(dn_q["best_ask"])))
+        if mint_signal(up_q.get("best_ask"), dn_q.get("best_ask")) \
+                and 100 - int(up_q["best_ask"]) - int(dn_q["best_ask"]) \
+                - mint_fees_c >= FEE_BUFFER:
             size = DEFAULT_SIZE_SHARES
             o1 = self._submit(window_id, up_token, "BUY",
                               int(up_q["best_ask"]), size, kind="MINT",
@@ -965,6 +990,7 @@ class StrategyEngine:
                         "text": f"MINT set Σasks={total_ask}¢ ≤ "
                                 f"{99 - FEE_BUFFER}¢ (buffer {FEE_BUFFER}¢)",
                         "meta": {"sum_ask_cents": total_ask,
+                                 "fees_cents": round(mint_fees_c, 2),
                                  "fee_buffer": FEE_BUFFER,
                                  "size": size},
                     })
@@ -973,7 +999,13 @@ class StrategyEngine:
             out += [o for o in (o1, o2) if o is not None]
             return out                      # mint preempts sell-set this tick
 
-        if sell_set_signal(up_q.get("best_bid"), dn_q.get("best_bid")):
+        sell_fees_c = 0.0
+        if up_q.get("best_bid") is not None and dn_q.get("best_bid") is not None:
+            sell_fees_c = (self._fee_cents_per_share(float(up_q["best_bid"]))
+                           + self._fee_cents_per_share(float(dn_q["best_bid"])))
+        if sell_set_signal(up_q.get("best_bid"), dn_q.get("best_bid")) \
+                and int(up_q["best_bid"]) + int(dn_q["best_bid"]) - 100 \
+                - sell_fees_c >= FEE_BUFFER:
             size = DEFAULT_SIZE_SHARES
             # Per-side emission caps: each sell leg is sized at
             # min(size, held) — a side holding below the minimum lot cannot
@@ -1000,6 +1032,7 @@ class StrategyEngine:
                                     f"{101 + FEE_BUFFER}¢ "
                                     f"(buffer {FEE_BUFFER}¢)",
                             "meta": {"sum_bid_cents": total_bid,
+                                     "fees_cents": round(sell_fees_c, 2),
                                      "fee_buffer": FEE_BUFFER,
                                      "size": size},
                         })

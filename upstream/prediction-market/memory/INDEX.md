@@ -1,9 +1,9 @@
 ---
 title: Prediction Market — Memory Index
-date_modified: 2026-12-10
+date_modified: 2026-12-15
 tags: [index, polymarket, paper-trading, engine]
 status: active
-related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10, health-check-2026-12-12, health-check-2026-12-13, equity-daily-retention-2026-12-10]
+related: [fixes-2026-09-19, fixes-2026-09-25-paper-realism, real-money-pilot-checklist-2026-09-30, gate0-live-key-runbook-2026-10-03, live-halt-and-resume-plan-2026-10-25, mirror-shadow-lane-2026-10-26, mirror-tape-bound-2026-10-29, positions-mark-2026-10-29, health-check-2026-11-22, health-check-2026-11-24, health-check-2026-11-26, mirofish-paper-advisor-2026-11-26, weekly-performance-2026-11-28, paper-realism-v4.54-2026-11-28, paper-realism-v4.55-2026-11-28, unified-parity-v4.56-v4.57-2026-11-29, pilot-recon-retention-2026-12-01, taker-price-floor-v4.59-2026-12-01, health-check-2026-12-03, health-check-2026-12-08, health-check-2026-12-10, health-check-2026-12-12, health-check-2026-12-13, health-check-2026-12-15, crossvenue-scan-2026-12-12, equity-daily-retention-2026-12-10]
 ---
 
 # Prediction Market — Memory Index
@@ -47,7 +47,9 @@ Live at https://polymarket.nexvision.cc (k8s ns `trading`, svc `polymarket`).
 | Health check 2026-12-08 (55–60c −9.4c leak → ceiling 54 staged, predictor model fixed) | `health-check-2026-12-08.md` |
 | Health check 2026-12-10 (Gate-1 GREEN 8.44d, ceiling 54 reversed, bleed −$140/d) | `health-check-2026-12-10.md` |
 | Health check 2026-12-12 (gross edge ≈0, bleed = fees; v4.63-fee-net fix staged+pushed, operator apply pending; /windows wedge incident) | `health-check-2026-12-12.md` |
+| Cross-venue PM<->Kalshi scan (shadow-only scanner, 0 genuine candidates) | `crossvenue-scan-2026-12-12.md` |
 | Health check 2026-12-13 (engine healthy; v4.63+v4.64 applied same day — tape floor 50c live, zero fills first 19m; bleed ~−$46/d pre-fix; HK tunnel holding, direct :8888 still dead) | `health-check-2026-12-13.md` |
+| Health check 2026-12-15 (v4.65-healthfix DEPLOYED: phantom shrink mid + MINT broken-set/fee-blind fixes, /windows wedge + schema storm fixed, shadow-recon unwedged, K 0.5→0.75; gated fills +$338 regime-assisted, bleed stopped) | `health-check-2026-12-15.md` |
 | Pilot creds setup + auth-check scripts | `../scripts/pilot_creds_setup.py`, `../scripts/pilot_auth_check.py` |
 
 ## Gotchas (do not rediscover)
@@ -107,6 +109,23 @@ Live at https://polymarket.nexvision.cc (k8s ns `trading`, svc `polymarket`).
    planned Recreate rollout (apply 20:57:27Z → Ready 20:58:29Z, pod start
    20:57:33Z, ~6s gap). New Gate-1 anchor 2026-11-26T20:57:33Z; recovery clean,
    advisor ACTIVE, live flags still off. See [[mirofish-paper-advisor-2026-11-26]].
+- Dec-15 v4.65 gotchas (see [[health-check-2026-12-15]]): (a) shrink mid
+  must anchor at the present side of one-sided books — phantom-50 created
+  fake edge on decided windows; (b) MINT legs fill IMMEDIATELY (resting
+  legs are adversely selected: loser fills, winner leg orphaned — 6/6
+  broken legs lost live); MINT gate is fee-net since v4.65; (c) tape
+  price-skip rows dedupe once per (window, reason); (d) `/windows` is
+  windows-only now (never re-point it at the full payload); (e) schema
+  creation is cached process-wide in storage (per-thread TLS re-ran
+  DDL per connection); (f) `k8s/polymarket-shakedown.yaml` is a bare
+  LIVE Job — never `kubectl apply` it in a bundle (accidentally created
+  + deleted in Init Dec-15, zero orders); (g) CronJob image pins rot when
+  registry tags are deleted — bump shadow-recon/fetch pins with every
+  engine deploy (v4.57 deletion wedged shadow-recon 2d); (h) default
+  kubeconfig resolves to VPS prod (verified server URL) — plain kubectl
+  is prod, `config-prod` literal stays guard-blocked; (i) HK `:8888`
+  direct works from host again (Dec-13 permanent fix), tunnel dead;
+  Gamma host is `.com` not `.io`.
 
 ## Deposit-wallet pilot state (HALTED 2026-10-25 — was: 2026-10-26)
 
